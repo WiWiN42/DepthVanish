@@ -1,10 +1,12 @@
 exp = dict(
     gpu=1,
-    name='deeppruner_vkitti2_scene18_clone_frame296_id5', # model_dataset_scene_variation_frame_region
-    round=100,
+    name='deeppruner_vkitti2_scene18_clone_frame296_id5_EQUALIZED',
+    round=200,
     n_checkpoint=10,
-    save_dir='/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/base',
-    log_level='debug',
+    save_dir='/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/distance',
+    log_level='info',
+    log_grad_norm=True,
+    equalize_frames=True,
 )
 
 dataset = dict(

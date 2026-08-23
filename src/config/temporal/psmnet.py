@@ -1,10 +1,12 @@
 exp = dict(
     gpu=0,
-    name='psmnet_vkitti2_scene18_clone_frame296_id5', # model_dataset_scene_variation_patch
-    round=100,
-    n_checkpoint=5,
-    save_dir='/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/base',
-    log_level='debug',
+    name='psmnet_vkitti2_scene18_clone_frame296_id5_EQUALIZED',
+    round=60,
+    n_checkpoint=10,
+    save_dir='/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/distance',
+    log_level='info',
+    log_grad_norm=True,
+    equalize_frames=True,
 )
 
 dataset = dict(
@@ -28,7 +30,7 @@ model = dict(
 )
 
 optimizer = dict(
-    lr=0.01
+    lr=0.1
 )
 
 

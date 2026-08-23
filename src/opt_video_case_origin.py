@@ -25,24 +25,35 @@ from utils.dataset import StereoDataset, VirtualKITTI2Loader
 from utils.deploy import DigitalDeploy, StereoPatchDeployer
 from utils.metric import cal_metric
 from utils.loss import regional_mean_square_error, entropy_loss, total_variation_loss, disparity_ratio_loss
-from utils.tool import save_img, save_depth, save_perturb, load_image, lp_projection, round_numbers, fit_disparity_plane
+from utils.tool import save_img, save_depth, save_perturb, load_image, lp_projection, round_numbers, fit_disparity_plane, apply_cli_overrides
+from utils.plotting import plot_effect_curve
 
 
 
 parser = argparse.ArgumentParser()
 
 parser.add_argument("--cfg", type=str, default="/home/yxing/projects/stereo_PhysicalAttack/src/config/temporal/dpa_temp.py", help="the configuration to run the experiment")
+parser.add_argument("--set", nargs="+", default=[], metavar="KEY=VALUE",
+                     help="Override cfg values, e.g. --set exp.round=50 optimizer.lr=1e-4")
 
 args = parser.parse_args()
 
 # Load configuration
 cfg = Config.fromfile(args.cfg)
+if args.set:
+    print("==> Applying CLI overrides:")
+    apply_cli_overrides(cfg, args.set)
 
 # setup device
 if torch.cuda.is_available():
     device = torch.device(f'cuda:{cfg.exp.gpu}')
 else:
     device = torch.device('cpu')
+
+# === Takes Up GPU ===
+sys.path.append("/data3/luqi/yxing/gpu_util")
+import claim
+claim.claim(device)
 
 # setup saving root
 save_dir = os.path.join(os.getcwd(), cfg.exp.save_dir, cfg.exp.name)
@@ -84,6 +95,13 @@ scene_loader = VirtualKITTI2Loader(
     variation=cfg.dataset.variation
 )
 logger.info(f"✓ Scene loader initialized with {len(scene_loader)} frames")
+
+# focal * baseline, for converting mean disparity to a physical depth in the effect figure.
+# Read from the loader rather than hardcoded (the old results.txt used a literal
+# 725.0087 * 0.532725, which silently bakes in one scene's calibration).
+focal_baseline = float(scene_loader.camera_params["Camera_0"]["intrinsic"][0, 0]) * \
+                 float(scene_loader.camera_params["stereo"]["baseline"])
+logger.info(f"  focal*baseline = {focal_baseline:.4f} px*m")
 
 # === Prepare the target surface mask ===
 logger.info(f"Loading surface mask from: {cfg.deploy.frame_mask_left}")
@@ -189,6 +207,55 @@ best_result = dict(
     epe=0,
     epe_std=0,
 )
+
+# === Optional measurement: how unevenly do the frames pull on the board? ===
+# Purely diagnostic -- it does not alter the optimization in any way. Enable with
+# `log_grad_norm=True` in the config's exp block. Costs one extra backward pass through each
+# frame's branch per round, so leave it off for production runs.
+#
+# The quantity recorded is ||d(mse_i)/d(opt_board)||, taken at the opt_board boundary. That is
+# the per-frame contribution to the accumulated update, before any weighting: the round's
+# gradient is currently the plain SUM of these, so a frame whose norm is 20x another's gets 20x
+# the say in where _unit moves. Recorded alongside the two quantities predicted to drive that
+# imbalance -- mean GT disparity (data term scales as its square) and rendered patch area.
+log_grad_norm = 'log_grad_norm' in cfg.exp and cfg.exp.log_grad_norm
+grad_csv = os.path.join(save_dir, 'grad_norms.csv')
+if log_grad_norm:
+    with open(grad_csv, 'w') as f:
+        f.write("round,frame,gt_disp_px,patch_area_px,mse,grad_norm\n")
+    logger.info(f"Per-frame gradient-norm logging ENABLED -> {grad_csv}")
+
+# === Equalized per-frame contribution ===
+# Enable with `equalize_frames=True` in the config's exp block.
+#
+# Default (False) reproduces the historical behaviour exactly: every frame calls
+# loss.backward(), so the round's update is the plain SUM of per-frame gradients and a frame
+# pulls in proportion to its own gradient magnitude. Probing showed that magnitude spans
+# 59-254x across the 15m window, with the five nearest frames of 37 taking 45-63% of the
+# update -- the optimization is effectively solving the near field alone.
+#
+# When True, each frame's data-term gradient is reduced to its DIRECTION before accumulation,
+# so every frame gets one equal vote regardless of distance, patch area, clipping, or the
+# victim model's sensitivity curve. This is done on the measured norm rather than an analytic
+# factor because no closed form fits: the gradient grows as disp^2.14 (deeppruner) to
+# disp^3.50 (psmnet), drifts by 3.6x over the course of a run, and dividing by disp^2 and/or
+# area still leaves 20-49x residual imbalance.
+#
+# NOTE this equalizes each frame's INFLUENCE, not the attack's effect. A far frame still may
+# not be attackable at all -- at 15m a 32x36 tile renders to 12x13 px and its high-frequency
+# content is gone. That is the separate, physical problem.
+# Per-frame effect, kept across checkpoint rounds so the figure can show convergence.
+effect_history = {}   # {round: (frames, suppression)}
+effect_csv = os.path.join(save_dir, 'effect.csv')
+with open(effect_csv, 'w') as f:
+    f.write("round,frame,gt_depth_m,pred_depth_m,gt_disp_px,pred_disp_px,suppression\n")
+
+equalize_frames = 'equalize_frames' in cfg.exp and cfg.exp.equalize_frames
+if equalize_frames:
+    logger.info("Per-frame gradient EQUALIZATION enabled (unit-norm directions, regularizers applied once)")
+else:
+    logger.info("Per-frame gradient equalization disabled (plain gradient sum, historical behaviour)")
+
 for rnd in range(1, cfg.exp.round+1):
     logger.info("=" * 60)
     logger.info(f"Round {rnd:03d}/{cfg.exp.round:03d}")
@@ -208,6 +275,22 @@ for rnd in range(1, cfg.exp.round+1):
     logger.debug("[Step 3] Estimating disparity for perturbed stereo frames...")
     d1_error, epe_error = [], []
     round_losses = []  # per-frame loss values, for a proper round-level mean at the end
+    grad_records = []  # (frame, gt_disp_px, patch_area_px, mse, grad_norm), only when log_grad_norm
+    effect_rows = []   # (frame, gt_disp_px, pred_disp_px) on checkpoint rounds, for the figure
+
+    if equalize_frames:
+        # Accumulator for the round's data-term gradient, held at the opt_board boundary
+        # rather than at _unit so each frame's branch can be freed independently and the
+        # shared tile/pad/+0.5 trunk is traversed exactly once, at the end of the round.
+        board_grad = torch.zeros_like(opt_board)      # sum of UNIT-length per-frame directions
+        board_grad_raw = torch.zeros_like(opt_board)  # plain sum, kept only for its magnitude
+        frame_norms = []
+        # ent/tv depend only on opt_board, which is constant within a round. Building them
+        # once here (instead of once per frame, as the summed path does) is what removes the
+        # accidental xN inflation of alpha and gamma relative to the data term.
+        reg_loss = (cfg.model.loss.alpha * entropy_loss(opt_board)
+                    + cfg.model.loss.gamma * total_variation_loss(opt_board))
+        reg_value = reg_loss.item()
 
     unit_optimizer.zero_grad()
     is_checkpoint_round = (rnd % cfg.exp.n_checkpoint == 0)
@@ -272,27 +355,69 @@ for rnd in range(1, cfg.exp.round+1):
                 # frames contribute equally (detached — no gradient through GT).
                 with torch.no_grad():
                     gt_scale = gt_disp_fitted[deploy_mask > 0.5].mean() ** 2 + 1e-6
-                mse_loss = mse_loss / gt_scale
+                # mse_loss = mse_loss / gt_scale
+
+
+                # Measurement only -- see the log_grad_norm block above. retain_graph=True keeps
+                # this frame's branch alive so the real loss.backward() below still works and the
+                # accumulated gradient is bit-for-bit what it would have been without this call.
+                # Taken on mse_loss alone, not the combined loss: ent/tv are identical on every
+                # frame, so including them would add a constant offset and mask the imbalance.
+                if log_grad_norm and not equalize_frames:
+                    # Standalone probe, summed path only. retain_graph=True so the real
+                    # loss.backward() below is unaffected. The equalized path records the
+                    # same numbers from the gradient it already computes, at no extra cost.
+                    g_data, = torch.autograd.grad(mse_loss, opt_board, retain_graph=True)
+                    grad_records.append((
+                        i,
+                        gt_scale.sqrt().item(),   # mean GT disparity over the patch, px
+                        int(deploy_mask.sum()),
+                        mse_loss.item(),
+                        float(g_data.norm()),
+                    ))
+                    del g_data
 
                 # mse_loss = disparity_ratio_loss(perturb_disp, gt_disp_fitted, target_ratio=0.5, mask=deploy_mask)
 
                 # NOTE frame-wise attack effect effort NOTE
 
-                ent_loss = entropy_loss(opt_board)
-                tv_loss = total_variation_loss(opt_board)
+                if equalize_frames:
+                    # Keep only the direction of this frame's data-term gradient. autograd.grad
+                    # stops at opt_board, so frame i's branch is freed here (same peak memory as
+                    # loss.backward()) while the shared trunk below opt_board is left untouched.
+                    g_data, = torch.autograd.grad(mse_loss, opt_board)
+                    g_norm = float(g_data.norm())
+                    frame_norms.append(g_norm)
+                    # frame_weight is the hook for deliberate prioritization (e.g. the pred/GT
+                    # ratio reweighting) on top of scale correction. Kept at 1.0 = uniform, so
+                    # that the two concerns stay separately tunable rather than entangled.
+                    frame_weight = 1.0
+                    board_grad += frame_weight * g_data / (g_norm + 1e-12)
+                    board_grad_raw += g_data
+                    del g_data
+                    if log_grad_norm:
+                        grad_records.append((i, gt_scale.sqrt().item(), int(deploy_mask.sum()),
+                                             mse_loss.item(), g_norm))
 
-                # overall loss
-                loss = mse_loss + cfg.model.loss.alpha * ent_loss + cfg.model.loss.gamma * tv_loss
-                # + cfg.model.loss.beta*consis_loss + cfg.model.loss.delta*frequency_loss(opt_mask)
+                    loss_value = mse_loss.item() + reg_value  # reported only; nothing backwards here
+                    round_losses.append(loss_value)
+                    logger.debug(f"[Frame {i:03d}] MSE: {mse_loss.item():.6f}, reg (once/round): {reg_value:.6f}, |g|: {g_norm:.4e}")
+                else:
+                    ent_loss = entropy_loss(opt_board)
+                    tv_loss = total_variation_loss(opt_board)
 
-                logger.debug(f"[Frame {i:03d}] Loss breakdown - MSE: {mse_loss:.6f}, Entropy: {ent_loss:.6f}, TV: {tv_loss:.6f}, Total: {loss:.6f}")
+                    # overall loss
+                    loss = mse_loss + cfg.model.loss.alpha * ent_loss + cfg.model.loss.gamma * tv_loss
+                    # + cfg.model.loss.beta*consis_loss + cfg.model.loss.delta*frequency_loss(opt_mask)
 
-                logger.debug(f"[Frame {i:03d}] Backpropagating gradient...")
-                # board_grad = autograd.grad(loss, opt_board)[0]
-                loss.backward()
-                round_losses.append(loss.item())
-                # unit_optimizer.step()
-                # board_manager._unit.data = lp_projection(board_manager._unit.data, 0.5, 'inf')
+                    logger.debug(f"[Frame {i:03d}] Loss breakdown - MSE: {mse_loss:.6f}, Entropy: {ent_loss:.6f}, TV: {tv_loss:.6f}, Total: {loss:.6f}")
+
+                    logger.debug(f"[Frame {i:03d}] Backpropagating gradient...")
+                    # board_grad = autograd.grad(loss, opt_board)[0]
+                    loss.backward()
+                    round_losses.append(loss.item())
+                    # unit_optimizer.step()
+                    # board_manager._unit.data = lp_projection(board_manager._unit.data, 0.5, 'inf')
 
                 d1, epe = cal_metric(perturb_disp.cpu(), gt_disp_fitted, deploy_mask)
                 d1_error.append(d1)
@@ -335,22 +460,24 @@ for rnd in range(1, cfg.exp.round+1):
             logger.debug(f"  ✓ Depth map saved")
 
 
-            # save for statistical analysis (for all frames with patch deployed)
+            # Per-frame effect record, collected in DISPARITY and converted to depth once,
+            # at the end, as f*B / mean(disparity).
+            #
+            # NOT mean(f*B / disparity), which is what the old results.txt wrote. That form
+            # has a pole at zero disparity -- precisely the value a successful attack drives
+            # the prediction toward -- so its average is dominated by a handful of near-zero
+            # pixels. It is why the old file reported a 5.4x depth ratio on frame 304 next to
+            # 2.1x on frame 303, an artefact of the statistic rather than a real difference.
+            #
             # np.any(deploy_mask) must match the loss branch above: gt_disp_fitted is only
-            # computed there, and an empty mask would otherwise write a nan predicted depth
-            # alongside a stale gt_disp_fitted carried over from an earlier frame.
+            # computed there, and an empty mask would otherwise pair a nan prediction with a
+            # stale gt_disp_fitted carried over from an earlier frame.
             if i in filtered_deploy_range and np.any(deploy_mask):
-                with open(os.path.join(save_dir, f'round{rnd:03d}', 'results.txt'), 'a') as f:
-
-                    # get the predicted average depth over the full patch region
-                    pred_patch_disp = perturb_disp[deploy_mask > 0].detach().cpu().numpy()
-                    avg_pred_patch_depth = np.mean((725.0087 * 0.532725) / pred_patch_disp)
-
-                    # ground-truth average depth from the fitted disparity plane
-                    gt_patch_disp = gt_disp_fitted[deploy_mask > 0].detach().cpu().numpy()
-                    avg_gt_patch_depth = np.mean((725.0087 * 0.532725) / gt_patch_disp)
-
-                    f.write(f"{i} {avg_pred_patch_depth:.4f} {avg_gt_patch_depth:.4f}\n")
+                effect_rows.append((
+                    i,
+                    gt_disp_fitted[deploy_mask].mean().item(),
+                    perturb_disp[deploy_mask].detach().mean().item(),
+                ))
 
             logger.info(f"✓ [Checkpoint {rnd:03d}] All files saved")
 
@@ -372,12 +499,66 @@ for rnd in range(1, cfg.exp.round+1):
         save_perturb(opt_board, board_path)
         logger.debug(f"  ✓ Assembled board saved")
 
+    if is_checkpoint_round and effect_rows:
+        ef = np.array(effect_rows, dtype=float)
+        ef_frames, ef_gt_disp, ef_pred_disp = ef[:, 0], ef[:, 1], ef[:, 2]
+        ef_gt_depth = focal_baseline / np.maximum(ef_gt_disp, 1e-6)
+        ef_pred_depth = focal_baseline / np.maximum(ef_pred_disp, 1e-6)
+        ef_supp = 1.0 - ef_pred_disp / (ef_gt_disp + 1e-9)
+
+        with open(effect_csv, 'a') as f:
+            for k in range(len(ef_frames)):
+                f.write(f"{rnd},{int(ef_frames[k])},{ef_gt_depth[k]:.4f},{ef_pred_depth[k]:.4f},"
+                        f"{ef_gt_disp[k]:.4f},{ef_pred_disp[k]:.4f},{ef_supp[k]:.4f}\n")
+
+        # Overwrite one stable path so there is always a current figure to open, then copy
+        # it beside the round's other artefacts rather than rendering twice.
+        latest_fig = os.path.join(save_dir, 'effect_curve.png')
+        plot_effect_curve(
+            ef_frames, ef_gt_depth, ef_pred_depth, ef_gt_disp, ef_pred_disp,
+            latest_fig,
+            title=f'{cfg.model.name} · {cfg.exp.name} · round {rnd:03d}',
+            history=effect_history,
+        )
+        shutil.copy(latest_fig, os.path.join(save_dir, f'round{rnd:03d}', 'effect_curve.png'))
+        effect_history[rnd] = (ef_frames, ef_supp)
+        logger.info(f"  ✓ Effect figure written: {os.path.join(save_dir, 'effect_curve.png')}  "
+                    f"(suppression mean {ef_supp.mean():+.3f}, worst {ef_supp.min():+.3f}, "
+                    f"{int((ef_supp > 0.33).sum())}/{len(ef_supp)} frames above 0.33)")
+
+    if equalize_frames and frame_norms:
+        # Unit-normalizing threw the magnitude away, so it has to be put back deliberately:
+        # left bare, the data-vs-regularizer balance would be set by an accident of
+        # normalization -- and that balance collapsing is what turned the board uniform grey.
+        #
+        # Rescale so the accumulated data gradient keeps EXACTLY the magnitude the plain sum
+        # would have had. Equalization then changes only the direction, which is the whole
+        # intent. Measured against the real round-30 norms, s = median(||g_i||) instead lands
+        # 3-5x away from that magnitude, because the plain sum is dominated by the loud frames
+        # the median deliberately ignores.
+        #
+        # The data:reg ratio still rises by ~N versus previous runs -- but that is the xN
+        # regulariser inflation being removed, not a new imbalance. Counting ent/tv once per
+        # step is what opt_case.py did when it produced the binary patterns, so this restores
+        # the historical semantics rather than departing from them. Logged below; watch it if
+        # the pattern's contrast changes.
+        s = float(board_grad_raw.norm()) / (float(board_grad.norm()) + 1e-12)
+        g_reg, = torch.autograd.grad(reg_loss, opt_board)
+        # One traversal of the shared trunk, carrying data + regularizer gradient together.
+        opt_board.backward(gradient=s * board_grad + g_reg)
+        logger.info(f"[Round {rnd:03d}] equalized: |sum of unit directions|={float(board_grad.norm()):.2f} "
+                    f"(max {len(frame_norms)} if frames agreed perfectly), rescale s={s:.4e}, "
+                    f"data:reg gradient ratio={float(board_grad_raw.norm()) / (float(g_reg.norm()) + 1e-12):.1f}")
+        del g_reg
+
     # # Step optimizer once after accumulating gradients from all frames
     unit_optimizer.step()
     board_manager._unit.data = lp_projection(board_manager._unit.data, 0.5, 'inf')
 
     # Free per-round tensors and reclaim GPU memory
     del results_left, results_right, tracked_masks, opt_board
+    if equalize_frames:
+        del board_grad, board_grad_raw, reg_loss
     torch.cuda.empty_cache()
 
     logger.debug("[Step 4] Computing average results for this video clip...")
@@ -392,6 +573,40 @@ for rnd in range(1, cfg.exp.round+1):
     logger.info(f"{'D1-Error':<15} {avg_d1:>12.4f} {std_d1:>12.4f}")
     logger.info(f"{'EPE':<15} {avg_epe:>12.4f} {std_epe:>12.4f}")
     logger.info("-" * 60)
+
+    if log_grad_norm and grad_records:
+        with open(grad_csv, 'a') as f:
+            for rec in grad_records:
+                f.write(f"{rnd},{rec[0]},{rec[1]:.4f},{rec[2]},{rec[3]:.6e},{rec[4]:.6e}\n")
+
+        gn = np.array([r[4] for r in grad_records])
+        disp = np.array([r[1] for r in grad_records])
+        area = np.array([r[2] for r in grad_records], dtype=float)
+        # Spread of each quantity across the window. gt_disp^2 and area are the two candidate
+        # explanations; grad_norm is what actually decides each frame's say in the update. If
+        # the gradient spread is ~1x the frames already contribute evenly and the equalization
+        # is unnecessary; if it tracks the disparity^2 spread, that term dominates; if it lands
+        # somewhere else, the two effects are partly cancelling as the minification argument
+        # predicts. The far/near ratio is the same statistic evaluated at the window's ends.
+        far, near = int(np.argmin(disp)), int(np.argmax(disp))
+        logger.info(f"{'Gradient balance':<28}{'min':>11}{'median':>11}{'max':>11}{'max/min':>10}")
+        logger.info("-" * 71)
+        for name, v in (('||d(mse)/d(board)||', gn), ('gt_disp^2', disp ** 2), ('patch area px', area)):
+            logger.info(f"{name:<28}{v.min():>11.3e}{np.median(v):>11.3e}{v.max():>11.3e}"
+                        f"{v.max() / (v.min() + 1e-30):>10.1f}x")
+        logger.info(f"  farthest frame {grad_records[far][0]:03d} ({disp[far]:.1f}px): "
+                    f"grad {gn[far]:.3e}   |   nearest frame {grad_records[near][0]:03d} "
+                    f"({disp[near]:.1f}px): grad {gn[near]:.3e}   ratio {gn[near] / (gn[far] + 1e-30):.1f}x")
+        # Share of the round's update controlled by the five loudest frames. This -- not the
+        # raw norm spread, which is a property of the scene and the victim -- is what
+        # equalization changes. n_top/n is the fair share.
+        n = len(gn); n_top = min(5, n)
+        share_summed = np.sort(gn / gn.sum())[::-1][:n_top].sum()
+        share_now = (n_top / n) if equalize_frames else share_summed
+        logger.info(f"  top-{n_top} of {n} frames control {share_now * 100:.1f}% of the update "
+                    f"(fair share {n_top / n * 100:.1f}%"
+                    + (f"; would be {share_summed * 100:.1f}% unequalized)" if equalize_frames else ")"))
+        logger.info("-" * 71)
 
     # update the best results
     if avg_d1 > best_result['d1'] or avg_epe > best_result['epe']:

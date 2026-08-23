@@ -75,6 +75,33 @@ class SignMaskSTE(torch.autograd.Function):
         # Straight-through: pass gradient unchanged
         return grad_output
 
+def apply_cli_overrides(cfg, overrides):
+    """Apply `--set KEY=VALUE` overrides onto a loaded Config, e.g. 'exp.round=50'.
+    KEY is a dotted path into the (possibly nested) cfg. The pre-existing value at
+    that path, if any, determines the type the override string is coerced to.
+    """
+    for item in overrides:
+        if "=" not in item:
+            raise ValueError(f"Invalid --set override '{item}', expected KEY=VALUE")
+        key, value = item.split("=", 1)
+        *parents, leaf = key.split(".")
+        node = cfg
+        for p in parents:
+            node = getattr(node, p)
+        old_value = getattr(node, leaf, None)
+        if isinstance(old_value, bool):
+            new_value = value.lower() in ("1", "true", "yes", "y")
+        elif isinstance(old_value, int):
+            new_value = int(value)
+        elif isinstance(old_value, float):
+            new_value = float(value)
+        elif isinstance(old_value, (list, tuple)):
+            new_value = type(old_value)(type(old_value[0])(v) for v in value.split(","))
+        else:
+            new_value = value
+        setattr(node, leaf, new_value)
+        print(f"  Override: {key} = {new_value}")
+
 def round_numbers(*nums):
     re = ()
     for num in nums:

@@ -1,12 +1,12 @@
 exp = dict(
     gpu=0,
-    # seed=0, # global random seed for reproducibility (RANSAC, flow tracking, torch/cv2 RNG)
-    # name='aanet_vkitti2_scene18_clone_frame296_id5_init', # model_dataset_scene_variation_patch
-    name='aanet_vkitti2_scene18_clone_frame296_id5',
-    round=100,
+    name='aanet_vkitti2_scene18_clone_frame296_id5_EQUALIZED',
+    round=200,
     n_checkpoint=10,
-    save_dir='/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/base',
-    log_level='debug',
+    save_dir='/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/distance',
+    log_level='info',
+    log_grad_norm=True,
+    equalize_frames=True,
 )
 
 dataset = dict(
@@ -22,7 +22,7 @@ model = dict(
     ckpt='/data3/luqi/yxing/stereo_PhysicalAttack/src/model/_checkpoints/aanet_kitti15-fb2a0d23.pth',
     loss = dict(
         unit_norm=True,
-        alpha=1,   # entropy weight: 0.1 -> 0.5, push harder toward binary (0/1)
+        alpha=0.1,   # entropy weight: 0.1 -> 0.5, push harder toward binary (0/1)
         beta=0.01,
         gamma=10,     # TV weight: 10 -> 3, stop suppressing texture formation
         delta=1,
