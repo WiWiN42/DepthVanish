@@ -102,6 +102,48 @@ def apply_cli_overrides(cfg, overrides):
         setattr(node, leaf, new_value)
         print(f"  Override: {key} = {new_value}")
 
+def dump_config(cfg, path, source=None, overrides=None):
+    """Serialize a resolved Config back out as a loadable python config file.
+
+    Written INSTEAD of copying the original, so the archived file is the configuration that
+    actually ran -- --set overrides included -- rather than the on-disk file the run started
+    from. Re-loadable with Config.fromfile().
+
+    Note this keeps values, not comments: the archived copy is a record of what ran, not a
+    replacement for the maintained config in src/config/temporal/.
+    """
+    def fmt(v, indent):
+        pad = " " * indent
+        if isinstance(v, dict):
+            if not v:
+                return "dict()"
+            if all(isinstance(k, str) and k.isidentifier() for k in v):
+                body = "".join(f"{pad}    {k}={fmt(val, indent + 4)},\n" for k, val in v.items())
+                return "dict(\n" + body + pad + ")"
+            body = "".join(f"{pad}    {k!r}: {fmt(val, indent + 4)},\n" for k, val in v.items())
+            return "{\n" + body + pad + "}"
+        if isinstance(v, tuple):
+            inner = ", ".join(fmt(x, indent) for x in v)
+            return f"({inner},)" if len(v) == 1 else f"({inner})"
+        if isinstance(v, list):
+            return "[" + ", ".join(fmt(x, indent) for x in v) + "]"
+        return repr(v)
+
+    keys = list(cfg)
+    with open(path, "w") as f:
+        f.write("# Resolved configuration for this run -- generated, do not edit.\n")
+        if source:
+            f.write(f"# Source config : {source}\n")
+        if overrides:
+            f.write(f"# CLI overrides : {' '.join(overrides)}\n")
+        else:
+            f.write("# CLI overrides : (none)\n")
+        f.write("\n")
+        for k in keys:
+            f.write(f"{k} = {fmt(cfg[k], 0)}\n\n")
+    return path
+
+
 def round_numbers(*nums):
     re = ()
     for num in nums:

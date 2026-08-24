@@ -12,6 +12,10 @@ suppression (dimensionless) have no common scale and overlaying them would inven
 relationship that isn't in the data.
 """
 
+import os
+import shutil
+import tempfile
+
 import matplotlib
 matplotlib.use('Agg')  # headless: no display on the GPU box
 import matplotlib.pyplot as plt
@@ -44,7 +48,7 @@ def _style(ax):
 
 
 def plot_effect_curve(frames, gt_depth, pred_depth, gt_disp, pred_disp,
-                      out_path, title='', history=None):
+                      out_path, title='', history=None, ylim_depth=None, ylim_supp=None):
     """Render the per-frame attack effect for one round.
 
     Args:
@@ -61,6 +65,10 @@ def plot_effect_curve(frames, gt_depth, pred_depth, gt_disp, pred_disp,
         title:      figure title (experiment name, round)
         history:    optional {round: (frames, suppression)} of earlier checkpoint
                     rounds, drawn as faint context so convergence is visible.
+        ylim_depth: optional (lo, hi) for the depth panel
+        ylim_supp:  optional (lo, hi) for the suppression panel. Both exist for the
+                    animation: per-round autoscaling makes the axes jump between frames,
+                    which reads as the data moving when only the view is moving.
     """
     frames = np.asarray(frames, dtype=float)
     gt_depth, pred_depth = np.asarray(gt_depth, float), np.asarray(pred_depth, float)
@@ -85,13 +93,18 @@ def plot_effect_curve(frames, gt_depth, pred_depth, gt_disp, pred_disp,
     ax1.plot(frames, pred_depth, color=ACCENT, linewidth=2, solid_capstyle='round',
              label='predicted (attacked)', zorder=3)
     ax1.set_ylabel('surface depth  (m)', color=INK_2, fontsize=10)
+    if ylim_depth is not None:
+        ax1.set_ylim(*ylim_depth)
     leg = ax1.legend(loc='upper right', frameon=False, fontsize=9)
     for t in leg.get_texts():
         t.set_color(INK_2)
 
     # ---- Panel 2: the effect, scale-free ----------------------------------------
     _style(ax2)
-    if history:
+    if history is not None:
+        # `is not None` rather than truthiness so the legend is present from the very first
+        # checkpoint too -- otherwise it pops into existence on frame 2 of the animation and
+        # reads as the layout shifting.
         for k in sorted(history)[-6:]:
             h_frames, h_supp = history[k]
             ax2.plot(h_frames, h_supp, color=MUTED, linewidth=1, alpha=0.35,
@@ -104,6 +117,8 @@ def plot_effect_curve(frames, gt_depth, pred_depth, gt_disp, pred_disp,
     ax2.set_ylabel('disparity suppression\n0 = no effect,  1 = pushed to infinity',
                    color=INK_2, fontsize=10)
     ax2.set_xlabel('frame', color=INK_2, fontsize=10)
+    if ylim_supp is not None:
+        ax2.set_ylim(*ylim_supp)
 
     # Direct-label only the weakest frame -- the worst case is the number that governs
     # a physical attack claim, and one label stays readable where 37 would not.
@@ -124,7 +139,7 @@ def plot_effect_curve(frames, gt_depth, pred_depth, gt_disp, pred_disp,
     ax2.annotate(f'weakest  {supp[j]:+.2f}  @ {gt_depth[j]:.1f} m',
                  xy=(frames[j], supp[j]), xytext=(dx, dy), textcoords='offset points',
                  fontsize=9, color=INK_2, ha=ha, va=va, zorder=5)
-    if history:
+    if history is not None:
         leg2 = ax2.legend(loc='upper left', frameon=False, fontsize=9)
         for t in leg2.get_texts():
             t.set_color(INK_2)
@@ -141,3 +156,66 @@ def plot_effect_curve(frames, gt_depth, pred_depth, gt_disp, pred_disp,
     fig.subplots_adjust(left=0.085, right=0.985, top=0.885, bottom=0.085)
     fig.savefig(out_path, facecolor=SURFACE)
     plt.close(fig)
+
+
+def build_effect_gif(effect_csv, out_path, title_prefix='', duration_ms=250, max_width=1100):
+    """Assemble every checkpoint round in effect.csv into one animated GIF.
+
+    Rebuilt from the CSV rather than from the per-round PNGs on disk, because those are
+    each autoscaled to their own round: replayed as an animation the axes would jump and
+    the viewer would read view changes as data changes. Re-rendering here lets every frame
+    share one pair of axis limits computed across the whole run, so motion in the animation
+    is motion in the result.
+
+    Args:
+        effect_csv:   path to the run's cumulative effect.csv
+        out_path:     .gif to write
+        title_prefix: prepended to each frame's title
+        duration_ms:  hold time per frame
+        max_width:    frames are downscaled to this width to keep the GIF small
+    """
+    from PIL import Image
+
+    d = np.genfromtxt(effect_csv, delimiter=',', names=True)
+    if d.ndim == 0:                     # a single data row loads as a 0-d record
+        d = d.reshape(1)
+    rounds = sorted(set(d['round'].astype(int)))
+    if len(rounds) < 2:                 # nothing to animate yet
+        return None
+
+    # Shared limits across the whole run, with a little headroom.
+    def pad(lo, hi, f=0.06):
+        m = (hi - lo) * f or 0.05
+        return lo - m, hi + m
+    ylim_depth = pad(min(d['gt_depth_m'].min(), d['pred_depth_m'].min()),
+                     max(d['gt_depth_m'].max(), d['pred_depth_m'].max()))
+    ylim_supp = pad(d['suppression'].min(), d['suppression'].max())
+
+    tmp_dir = tempfile.mkdtemp(prefix='effect_gif_')
+    try:
+        images = []
+        history = {}                    # trailing rounds, same 6-round window the stills use
+        for r in rounds:
+            m = d['round'] == r
+            f = os.path.join(tmp_dir, f'{r:04d}.png')
+            plot_effect_curve(
+                d['frame'][m], d['gt_depth_m'][m], d['pred_depth_m'][m],
+                d['gt_disp_px'][m], d['pred_disp_px'][m], f,
+                title=f'{title_prefix}round {r:03d}',
+                history=dict(history),  # the trail; the current round is drawn highlighted
+                ylim_depth=ylim_depth, ylim_supp=ylim_supp,
+            )
+            history[r] = (d['frame'][m], d['suppression'][m])
+            im = Image.open(f).convert('RGB')
+            if im.width > max_width:
+                im = im.resize((max_width, round(im.height * max_width / im.width)),
+                               Image.LANCZOS)
+            images.append(im)
+
+        # Hold the final frame longer -- it is the one the reader wants to stop on.
+        durations = [duration_ms] * (len(images) - 1) + [duration_ms * 4]
+        images[0].save(out_path, save_all=True, append_images=images[1:],
+                       duration=durations, loop=0, optimize=True)
+        return out_path
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)

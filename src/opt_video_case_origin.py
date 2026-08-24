@@ -25,8 +25,8 @@ from utils.dataset import StereoDataset, VirtualKITTI2Loader
 from utils.deploy import DigitalDeploy, StereoPatchDeployer
 from utils.metric import cal_metric
 from utils.loss import regional_mean_square_error, entropy_loss, total_variation_loss, disparity_ratio_loss
-from utils.tool import save_img, save_depth, save_perturb, load_image, lp_projection, round_numbers, fit_disparity_plane, apply_cli_overrides
-from utils.plotting import plot_effect_curve
+from utils.tool import save_img, save_depth, save_perturb, load_image, lp_projection, round_numbers, fit_disparity_plane, apply_cli_overrides, dump_config
+from utils.plotting import plot_effect_curve, build_effect_gif
 
 
 
@@ -60,7 +60,10 @@ save_dir = os.path.join(os.getcwd(), cfg.exp.save_dir, cfg.exp.name)
 Path(save_dir).mkdir(parents=True, exist_ok=True)
 # save training and configuration source code
 shutil.copy(__file__, save_dir)
-shutil.copy(args.cfg, save_dir)
+# Archive the RESOLVED config, not the file on disk. With --set the two differ, and copying
+# the source would leave an archived config claiming the opposite of what the run did.
+dump_config(cfg, os.path.join(save_dir, os.path.basename(args.cfg)),
+            source=args.cfg, overrides=args.set)
 
 # setup logger
 logging.basicConfig(stream=sys.stdout, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -511,17 +514,23 @@ for rnd in range(1, cfg.exp.round+1):
                 f.write(f"{rnd},{int(ef_frames[k])},{ef_gt_depth[k]:.4f},{ef_pred_depth[k]:.4f},"
                         f"{ef_gt_disp[k]:.4f},{ef_pred_disp[k]:.4f},{ef_supp[k]:.4f}\n")
 
-        # Overwrite one stable path so there is always a current figure to open, then copy
-        # it beside the round's other artefacts rather than rendering twice.
-        latest_fig = os.path.join(save_dir, 'effect_curve.png')
         plot_effect_curve(
             ef_frames, ef_gt_depth, ef_pred_depth, ef_gt_disp, ef_pred_disp,
-            latest_fig,
+            os.path.join(save_dir, f'round{rnd:03d}', 'effect_curve.png'),
             title=f'{cfg.model.name} · {cfg.exp.name} · round {rnd:03d}',
             history=effect_history,
         )
-        shutil.copy(latest_fig, os.path.join(save_dir, f'round{rnd:03d}', 'effect_curve.png'))
         effect_history[rnd] = (ef_frames, ef_supp)
+
+        # Rebuild the whole-run animation at the root. Re-rendered from effect.csv on every
+        # checkpoint rather than stitching the per-round PNGs, so all frames share one pair
+        # of axis limits -- see build_effect_gif. Rebuilding each time (rather than only at
+        # the end) means an interrupted run still leaves a usable animation behind.
+        gif_path = build_effect_gif(
+            effect_csv, os.path.join(save_dir, 'effect_evolution.gif'),
+            title_prefix=f'{cfg.model.name} · {cfg.exp.name} · ')
+        if gif_path:
+            logger.info(f"  ✓ Effect animation rebuilt: {gif_path} ({len(effect_history)} rounds)")
         logger.info(f"  ✓ Effect figure written: {os.path.join(save_dir, 'effect_curve.png')}  "
                     f"(suppression mean {ef_supp.mean():+.3f}, worst {ef_supp.min():+.3f}, "
                     f"{int((ef_supp > 0.33).sum())}/{len(ef_supp)} frames above 0.33)")
