@@ -178,8 +178,22 @@ deployment_info = board_deployer.prepare_deployment(
     surface_mask=surface_mask_left, # ndarray, (h, w), float32
 )
 
-# Pre-filter deployment frames by surface depth
-max_distance = 15.0  # meters
+# Pre-filter deployment frames by surface depth.
+#
+# The window can be stated two ways. `deploy.max_distance` is a distance in metres --
+# simple, but specific to one board on one camera. `deploy.min_u_px` is the apparent width
+# of one tiled unit in image pixels, which is the quantity that actually governs whether
+# the victim can resolve the texture (it collapses distance, unit physical size and camera
+# resolution into one number -- see docs/patch_scale_design.md). min_u_px transfers across
+# scenes, cameras and patch designs; max_distance does not. If both are given, min_u_px
+# wins and the equivalent distance is derived from the deployment geometry.
+max_distance = cfg.deploy.max_distance if 'max_distance' in cfg.deploy else 15.0
+z_ref = float(deployment_info.patch_corners_3d_left[:, 2].mean())
+if 'min_u_px' in cfg.deploy and cfg.deploy.min_u_px:
+    # u_px = unit_w_px * z_ref / Z  ->  Z_max = unit_w_px * z_ref / min_u_px
+    max_distance = unit_width * z_ref / float(cfg.deploy.min_u_px)
+    logger.info(f"Window set by min_u_px={cfg.deploy.min_u_px} -> max_distance={max_distance:.2f} m "
+                f"(unit {unit_width}px at Z_ref={z_ref:.2f} m)")
 valid_start_idx = None
 deploy_idx_range = range(deployment_info.start_idx, deployment_info.end_idx + 1)
 for idx in deploy_idx_range:
@@ -251,7 +265,8 @@ if log_grad_norm:
 effect_history = {}   # {round: (frames, suppression)}
 effect_csv = os.path.join(save_dir, 'effect.csv')
 with open(effect_csv, 'w') as f:
-    f.write("round,frame,gt_depth_m,pred_depth_m,gt_disp_px,pred_disp_px,suppression\n")
+    f.write("round,frame,gt_depth_m,pred_depth_m,gt_disp_px,pred_disp_px,suppression,"
+            "suppression_eroded,u_px\n")
 
 equalize_frames = 'equalize_frames' in cfg.exp and cfg.exp.equalize_frames
 if equalize_frames:
@@ -279,7 +294,7 @@ for rnd in range(1, cfg.exp.round+1):
     d1_error, epe_error = [], []
     round_losses = []  # per-frame loss values, for a proper round-level mean at the end
     grad_records = []  # (frame, gt_disp_px, patch_area_px, mse, grad_norm), only when log_grad_norm
-    effect_rows = []   # (frame, gt_disp_px, pred_disp_px) on checkpoint rounds, for the figure
+    effect_rows = []   # (frame, gt_disp, pred_disp, gt_disp_eroded, pred_disp_eroded)
 
     if equalize_frames:
         # Accumulator for the round's data-term gradient, held at the opt_board boundary
@@ -291,8 +306,15 @@ for rnd in range(1, cfg.exp.round+1):
         # ent/tv depend only on opt_board, which is constant within a round. Building them
         # once here (instead of once per frame, as the summed path does) is what removes the
         # accidental xN inflation of alpha and gamma relative to the data term.
-        reg_loss = (cfg.model.loss.alpha * entropy_loss(opt_board)
-                    + cfg.model.loss.gamma * total_variation_loss(opt_board))
+        # Kept as two terms rather than one sum so their gradients can be measured
+        # separately below. They pull in opposite directions on the same axis -- entropy
+        # toward 0/1, TV toward flat -- so a single combined norm cannot tell you which
+        # one is actually setting the board's character, and therefore which of alpha or
+        # gamma to move. Together they produce piecewise-constant binary regions; the
+        # balance between them is what decides how printable the result is.
+        ent_term = cfg.model.loss.alpha * entropy_loss(opt_board)
+        tv_term = cfg.model.loss.gamma * total_variation_loss(opt_board)
+        reg_loss = ent_term + tv_term
         reg_value = reg_loss.item()
 
     unit_optimizer.zero_grad()
@@ -476,10 +498,24 @@ for rnd in range(1, cfg.exp.round+1):
             # computed there, and an empty mask would otherwise pair a nan prediction with a
             # stale gt_disp_fitted carried over from an earlier frame.
             if i in filtered_deploy_range and np.any(deploy_mask):
+                # Second measurement over a 1px-eroded mask. deploy_mask is
+                # (visibility > 0.5), so its boundary ring is partial-coverage pixels --
+                # part patch, part background -- whose disparity sits between the attacked
+                # and clean values. They dilute suppression, and their share grows with
+                # distance (1.5% of the patch at 3.1 m, 7.2% at 15 m), so they bias the
+                # measured effect DOWNWARD exactly where the knee is, inflating apparent
+                # u_min. Reported alongside rather than replacing the original so existing
+                # runs stay comparable and the size of the bias becomes visible.
+                eroded = cv2.erode(deploy_mask.astype(np.uint8),
+                                   np.ones((3, 3), np.uint8), iterations=1).astype(bool)
+                if not eroded.any():          # patch too small to erode; fall back
+                    eroded = deploy_mask
                 effect_rows.append((
                     i,
                     gt_disp_fitted[deploy_mask].mean().item(),
                     perturb_disp[deploy_mask].detach().mean().item(),
+                    gt_disp_fitted[eroded].mean().item(),
+                    perturb_disp[eroded].detach().mean().item(),
                 ))
 
             logger.info(f"✓ [Checkpoint {rnd:03d}] All files saved")
@@ -505,6 +541,7 @@ for rnd in range(1, cfg.exp.round+1):
     if is_checkpoint_round and effect_rows:
         ef = np.array(effect_rows, dtype=float)
         ef_frames, ef_gt_disp, ef_pred_disp = ef[:, 0], ef[:, 1], ef[:, 2]
+        ef_supp_eroded = 1.0 - ef[:, 4] / (ef[:, 3] + 1e-9)
         ef_gt_depth = focal_baseline / np.maximum(ef_gt_disp, 1e-6)
         ef_pred_depth = focal_baseline / np.maximum(ef_pred_disp, 1e-6)
         ef_supp = 1.0 - ef_pred_disp / (ef_gt_disp + 1e-9)
@@ -512,7 +549,8 @@ for rnd in range(1, cfg.exp.round+1):
         with open(effect_csv, 'a') as f:
             for k in range(len(ef_frames)):
                 f.write(f"{rnd},{int(ef_frames[k])},{ef_gt_depth[k]:.4f},{ef_pred_depth[k]:.4f},"
-                        f"{ef_gt_disp[k]:.4f},{ef_pred_disp[k]:.4f},{ef_supp[k]:.4f}\n")
+                        f"{ef_gt_disp[k]:.4f},{ef_pred_disp[k]:.4f},{ef_supp[k]:.4f},"
+                        f"{ef_supp_eroded[k]:.4f},{unit_width * z_ref / ef_gt_depth[k]:.4f}\n")
 
         plot_effect_curve(
             ef_frames, ef_gt_depth, ef_pred_depth, ef_gt_disp, ef_pred_disp,
@@ -521,6 +559,27 @@ for rnd in range(1, cfg.exp.round+1):
             history=effect_history,
         )
         effect_history[rnd] = (ef_frames, ef_supp)
+
+        # --- delivered contrast: what actually reaches the sensor at the far edge ---
+        # The board's own std overstates what a real deployment delivers. Two things remove
+        # signal before the network sees it: minification at the far end of the window
+        # (measured: only ~0.70 of the board's contrast survives at 15 m) and the printer's
+        # gamut, since printed black/white is roughly 0.05-0.90 reflectance rather than 0-1.
+        # Tracking this per checkpoint puts printability on the same footing as suppression,
+        # instead of being discovered by opening a JPEG after the run. Note the >80% of the
+        # attack that post-hoc binarization destroys is NOT captured here -- this measures
+        # contrast delivered, not whether the pattern survives being made binary.
+        with torch.no_grad():
+            _far_scale = float(z_ref / ef_gt_depth.max())
+            _bh, _bw = max(1, round(board_height * _far_scale)), max(1, round(board_width * _far_scale))
+            _small = torch.nn.functional.interpolate(
+                opt_board.detach().mean(dim=0, keepdim=True)[None], size=(_bh, _bw), mode='area')
+            _delivered = float(_small.std()) * 0.85          # 0.85 = print gamut compression
+            _board_np = opt_board.detach().mean(dim=0).cpu().numpy()
+            _midtone = float(((_board_np > 0.25) & (_board_np < 0.75)).mean())
+        logger.info(f"[Round {rnd:03d}] printability  board std={float(opt_board.detach().mean(dim=0).std()):.3f}  "
+                    f"midtone={_midtone:.3f}  delivered contrast @ {ef_gt_depth.max():.1f} m "
+                    f"({_bh}x{_bw} px)={_delivered:.3f}")
 
         # Rebuild the whole-run animation at the root. Re-rendered from effect.csv on every
         # checkpoint rather than stitching the per-round PNGs, so all frames share one pair
@@ -552,13 +611,21 @@ for rnd in range(1, cfg.exp.round+1):
         # the historical semantics rather than departing from them. Logged below; watch it if
         # the pattern's contrast changes.
         s = float(board_grad_raw.norm()) / (float(board_grad.norm()) + 1e-12)
-        g_reg, = torch.autograd.grad(reg_loss, opt_board)
+        g_ent, = torch.autograd.grad(ent_term, opt_board, retain_graph=True)
+        g_tv, = torch.autograd.grad(tv_term, opt_board)
+        g_reg = g_ent + g_tv
         # One traversal of the shared trunk, carrying data + regularizer gradient together.
         opt_board.backward(gradient=s * board_grad + g_reg)
         logger.info(f"[Round {rnd:03d}] equalized: |sum of unit directions|={float(board_grad.norm()):.2f} "
                     f"(max {len(frame_norms)} if frames agreed perfectly), rescale s={s:.4e}, "
                     f"data:reg gradient ratio={float(board_grad_raw.norm()) / (float(g_reg.norm()) + 1e-12):.1f}")
-        del g_reg
+        _dn = float(board_grad_raw.norm())
+        logger.info(f"[Round {rnd:03d}] regularizer split  "
+                    f"|g_ent|={float(g_ent.norm()):.4e} (alpha={cfg.model.loss.alpha}, "
+                    f"data/ent={_dn / (float(g_ent.norm()) + 1e-12):.1f})   "
+                    f"|g_tv|={float(g_tv.norm()):.4e} (gamma={cfg.model.loss.gamma}, "
+                    f"data/tv={_dn / (float(g_tv.norm()) + 1e-12):.1f})")
+        del g_reg, g_ent, g_tv
 
     # # Step optimizer once after accumulating gradients from all frames
     unit_optimizer.step()
@@ -567,7 +634,7 @@ for rnd in range(1, cfg.exp.round+1):
     # Free per-round tensors and reclaim GPU memory
     del results_left, results_right, tracked_masks, opt_board
     if equalize_frames:
-        del board_grad, board_grad_raw, reg_loss
+        del board_grad, board_grad_raw, reg_loss, ent_term, tv_term
     torch.cuda.empty_cache()
 
     logger.debug("[Step 4] Computing average results for this video clip...")

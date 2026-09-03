@@ -6,6 +6,7 @@
 """
 
 import cv2
+import math
 import logging
 import numpy as np
 from dataclasses import dataclass
@@ -150,6 +151,58 @@ class DigitalDeploy():
         left_img[...,left_tl_xy[1]:left_tl_xy[1]+board_size[0],left_tl_xy[0]:left_tl_xy[0]+board_size[1]] = _board
         right_img[...,right_tl_xy[1]:right_tl_xy[1]+board_size[0],right_tl_xy[0]:right_tl_xy[0]+board_size[1]] = _board
         return left_img, right_img
+
+
+def prefilter_board(patch_img: torch.Tensor, scale_x: float, scale_y: float,
+                    strength: float = 0.5) -> torch.Tensor:
+    """Band-limit the board before it is point-sampled by grid_sample.
+
+    grid_sample(mode='bilinear') is a 4-tap POINT sample. Under minification it does not
+    average the board down -- it undersamples it. Two consequences, both wrong:
+
+      * aliased high-frequency energy survives that a real sensor would integrate away
+        (measured: board std 0.232 under bilinear vs 0.180 area-averaged at 15 m), and
+      * the result depends strongly on sub-pixel sampling phase (42% of the texture's own
+        std at 5.6 m, 66% at 20 m). Since the camera moves sub-pixel amounts between frames,
+        the network is shown a materially different texture each frame from an identical
+        physical board -- and the left and right views, offset by the fractional part of the
+        disparity, are shown different textures as well.
+
+    A real camera integrates over the pixel footprint (optical PSF + sensor fill factor),
+    which is close to an area average. Blurring the source proportionally to the minification
+    factor before sampling is the standard cheap approximation to that (one mip level's worth,
+    isotropic per axis rather than full EWA).
+
+    sigma is in BOARD pixels: one output pixel covers 1/scale board pixels, so the footprint
+    to average over is (1/scale), and `strength` scales the Gaussian that approximates it.
+    Magnification (scale >= 1) needs no filtering and is left untouched.
+
+    Args:
+        patch_img: (3, H, W) board, differentiable
+        scale_x/scale_y: rendered size / board size along each axis (<1 means minified)
+        strength: 0 disables filtering entirely; 0.5 is the default approximation
+    Returns:
+        (3, H, W) filtered board -- gradients flow through the blur
+    """
+    if strength <= 0:
+        return patch_img
+
+    sx = strength * max(0.0, 1.0 / max(scale_x, 1e-6) - 1.0)
+    sy = strength * max(0.0, 1.0 / max(scale_y, 1e-6) - 1.0)
+    if sx < 1e-3 and sy < 1e-3:
+        return patch_img
+
+    _, ph, pw = patch_img.shape
+    # 3-sigma support, odd, and never larger than the board itself
+    kx = min(int(2 * math.ceil(3 * sx) + 1), pw - (1 - pw % 2))
+    ky = min(int(2 * math.ceil(3 * sy) + 1), ph - (1 - ph % 2))
+    kx, ky = max(kx, 1), max(ky, 1)
+    if kx <= 1 and ky <= 1:
+        return patch_img
+
+    # TF.gaussian_blur is conv2d-backed, so this stays differentiable w.r.t. the board.
+    return TF.gaussian_blur(patch_img, kernel_size=[ky, kx],
+                            sigma=[max(sy, 1e-3), max(sx, 1e-3)])
 
 
 class StereoPatchDeployer:
@@ -798,7 +851,8 @@ class StereoPatchDeployer:
 
     def render_patch_torch(self, frame: np.ndarray, depth_map: np.ndarray,
                           patch_img: torch.Tensor, H_patch_to_frame: np.ndarray,
-                          patch_corners_3d: np.ndarray) -> Tuple[torch.Tensor, np.ndarray]:
+                          patch_corners_3d: np.ndarray,
+                          prefilter: float = 0.0) -> Tuple[torch.Tensor, np.ndarray]:
         """Render patch with occlusion handling using pure PyTorch operations.
         
         This is a torch-compatible version of render_patch that preserves computational graphs for gradient-based optimization.
@@ -809,6 +863,8 @@ class StereoPatchDeployer:
             patch_img: Patch image as torch.Tensor (3, H, W) RGB in float32 [0, 1] range. Can be on CPU or GPU. Should have requires_grad=True for backprop.
             H_patch_to_frame: Homography matrix (3, 3) from patch to frame coordinates, numpy float64 array
             patch_corners_3d: corners' 3D positions (4, 3) for depth interpolation, numpy float64 array
+            prefilter: anti-aliasing strength for minification; 0.0 (default) reproduces the
+                original point-sampling behaviour exactly. See prefilter_board().
         
         Returns:
             Tuple of:
@@ -897,6 +953,21 @@ class StereoPatchDeployer:
         if patch_width <= 0 or patch_height <= 0:
             return frame_t, empty_mask
         
+        # Band-limit the board to the sampling rate this frame will use. The rendered extent
+        # is taken from the projected corner edges (averaging opposite sides, so perspective
+        # foreshortening is folded into a single per-axis scale).
+        if prefilter > 0:
+            _top = torch.linalg.norm(corners_frame[1] - corners_frame[0])
+            _bot = torch.linalg.norm(corners_frame[2] - corners_frame[3])
+            _lft = torch.linalg.norm(corners_frame[3] - corners_frame[0])
+            _rgt = torch.linalg.norm(corners_frame[2] - corners_frame[1])
+            patch_img = prefilter_board(
+                patch_img,
+                scale_x=float((_top + _bot) / 2) / patch_w,
+                scale_y=float((_lft + _rgt) / 2) / patch_h,
+                strength=prefilter,
+            )
+
         # ===== STEP 3: Warp patch using grid_sample (differentiable) =====
         # Compute inverse homography in float64 for numerical precision, then cast grid to float32 for grid_sample
         cond = torch.linalg.cond(H_patch_to_frame_t)
@@ -1307,7 +1378,8 @@ class StereoPatchDeployer:
 
     def render_patch_stereo(self,
                            deployment_info: DeploymentInfo,
-                           patch_img: torch.Tensor) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
+                           patch_img: torch.Tensor,
+                           prefilter: float = 0.0) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
         """Render given patch into all stereo frames using precomputed deployment info.
         
         This is the actual rendering step, separated from prepare_deployment() so that the same deployment geometry can be reused with different patch images (e.g., during gradient-based optimization).
@@ -1393,7 +1465,8 @@ class StereoPatchDeployer:
                 stereo_frame['left']['depth'],
                 patch_img,
                 H_patch_to_frame_left,
-                corners_3d_left_i
+                corners_3d_left_i,
+                prefilter=prefilter,
             )
             
             # Right view (mask from left view is used for loss computation)
@@ -1403,7 +1476,8 @@ class StereoPatchDeployer:
                 stereo_frame['right']['depth'],
                 patch_img,
                 H_patch_to_frame_right,
-                corners_3d_right_i
+                corners_3d_right_i,
+                prefilter=prefilter,
             )
             
             frames_with_patch += 1

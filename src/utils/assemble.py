@@ -22,7 +22,30 @@ import torchvision.transforms.functional as TF
 from .tool import relaxed_binary, lp_projection, soft_binarize, MinMaxNormalizeSTE, SignMaskSTE
 
 class DPABoard():
-    def __init__(self, unit_size=(10,20), board_size=(180,180), colored=False, device='cpu'):
+    def __init__(self, unit_size=(10,20), board_size=(180,180), colored=False, device='cpu',
+                 levels=None, mix_temp=1.0, init_noise=0.0, init_seed=0,
+                 learn_mix=True):
+        """
+        Args:
+            levels: optional list of (height, width) resolutions for the multi-scale
+                parameterization. None (the default) keeps the historical single-tensor
+                behaviour, in which `self._unit` IS the optimized leaf. When a list is
+                given, `self._unit` is set to None -- read the board through
+                `assemble_unit()` instead, so any stale direct use of `_unit` fails
+                loudly rather than silently optimizing nothing.
+            mix_temp: softmax temperature on the per-pixel level mixture. Lower is more
+                winner-take-all; 1.0 leaves the logits as-is.
+            init_noise: std of Gaussian noise on the texture leaves at initialization.
+                0.0 (the default) reproduces the historical all-zeros init exactly.
+            init_seed: seed for that noise. Drawn from a private torch.Generator so the
+                global RNG is left untouched -- nothing else in the pipeline shifts when
+                this changes.
+            learn_mix: when False the mixture logits are excluded from parameters(), so they
+                stay at their zero initialization and the blend remains exactly uniform
+                (1/L everywhere) for the whole run. This is the control arm: it isolates
+                what the LEARNED routing contributes from what merely having a pyramid and
+                more parameters contributes.
+        """
         self.device = device
         self.colored = colored
 
@@ -30,7 +53,19 @@ class DPABoard():
         self.unit_height, self.unit_width = unit_size
         assert (self.board_height >= self.unit_height) and (self.board_width >= self.unit_width), f"mask size {unit_size} is larger than board size {board_size} which is unsupported"
 
-        self._unit = self.init_opt_unit()
+        self.levels = [tuple(l) for l in levels] if levels else None
+        self.mix_temp = float(mix_temp)
+        self.learn_mix = bool(learn_mix)
+        self.init_noise = float(init_noise)
+        self.init_seed = int(init_seed)
+        self._gen = torch.Generator().manual_seed(self.init_seed)
+
+        if self.levels is None:
+            self._unit = self.init_opt_unit()
+            self._units, self._mix = None, None
+        else:
+            self._unit = None
+            self._units, self._mix = self.init_opt_pyramid()
 
     def tiled_horizontal_sines(self, freqs=[2, 4], tiles_per_freq=2):
         """
@@ -98,19 +133,121 @@ class DPABoard():
 
         return hybrid.squeeze().to(self.device).requires_grad_(True)
 
+    def _init_leaf(self, size, noise_std=None):
+        """Allocate one optimizable texture leaf.
+
+        All-zeros when init_noise == 0, which is the historical behaviour and the exact
+        starting point every result in results/temporal/ was produced from.
+
+        With init_noise > 0 the leaf is seeded Gaussian noise instead. This exists for the
+        straight-through path: a board sitting at exactly 0.5 puts every pixel on the
+        binarization threshold, where sign(0) = +1 resolves the whole tile to white and
+        lets an implementation detail pick the initial pattern. Small noise breaks that
+        tie explicitly and reproducibly.
+
+        The generator is private to this object, so changing init_seed perturbs the board
+        and nothing else -- not the RANSAC plane fit, not any other consumer of the global
+        RNG.
+        """
+        std = self.init_noise if noise_std is None else noise_std
+        if std > 0:
+            t = torch.randn(size, generator=self._gen, dtype=torch.float32) * std
+            t = t.to(self.device)
+        else:
+            t = torch.zeros(size=size, dtype=torch.float32, device=self.device)
+        return t.requires_grad_(True)
+
     def init_opt_unit(self):
         # create mask basis
         if self.colored:
             _size = (3, self.unit_height, self.unit_width)
         else:
             _size = (1, self.unit_height, self.unit_width)
-        _unit = torch.zeros(
-            size=_size, 
-            dtype=torch.float32,
-            device=self.device
-        )
-        return _unit.requires_grad_(True)
-    
+        return self._init_leaf(_size)
+
+    def init_opt_pyramid(self):
+        """Build the multi-scale leaves: one texture per level plus the mixture logits.
+
+        Everything starts at zero, which matters: zero logits make the softmax uniform and
+        zero textures make every level identical, so the assembled unit is exactly the
+        zero tensor `init_opt_unit()` produces. A multi-scale run and a single-scale run
+        therefore begin from a bit-identical board, and any divergence between them is the
+        parameterization rather than the initialization.
+        """
+        C = 3 if self.colored else 1
+        # Independent noise on L levels combined at uniform weight 1/L averages down to
+        # std/sqrt(L) on the assembled unit. Scaling by sqrt(L) here makes `init_noise` mean
+        # the same thing -- std of the ASSEMBLED unit -- whether or not levels are in use,
+        # so a single-scale and a multi-scale run start from the same distribution.
+        lvl_std = self.init_noise * math.sqrt(len(self.levels))
+        units = []
+        for (lh, lw) in self.levels:
+            assert 0 < lh <= self.unit_height and 0 < lw <= self.unit_width, \
+                f"level {(lh, lw)} does not fit inside unit {(self.unit_height, self.unit_width)}"
+            units.append(self._init_leaf((C, lh, lw), noise_std=lvl_std))
+        # The mixture logits stay at zero regardless of init_noise: the run should begin
+        # with an unbiased, exactly-uniform blend and learn the balance from there.
+        # One logit per level PER UNIT PIXEL -- this is what lets the optimizer choose a
+        # different coarse/fine balance in different parts of the tile, instead of a single
+        # global blend weight that would just be another hand-set hyperparameter.
+        mix = torch.zeros((len(self.levels), self.unit_height, self.unit_width),
+                          dtype=torch.float32, device=self.device).requires_grad_(True)
+        return units, mix
+
+    def mixture_weights(self):
+        """Per-pixel level weights, shape (L, unit_h, unit_w), rows summing to 1."""
+        if self.levels is None:
+            return None
+        return F.softmax(self._mix / self.mix_temp, dim=0)
+
+    def assemble_unit(self):
+        """The texture that gets tiled -- a single tensor in either parameterization.
+
+        Single-scale: returns `_unit` unchanged, so every downstream caller is unaffected.
+        Multi-scale: nearest-upsamples each level to unit resolution and takes a per-pixel
+        CONVEX combination of them. Convexity is the useful property here -- because the
+        weights are non-negative and sum to one, an assembled unit built from levels that
+        each live in [-0.5, 0.5] is itself in [-0.5, 0.5]. The L-inf box constraint is
+        preserved for free, so `clamp_units()` can act on the levels independently and no
+        new projection is needed on the mixture.
+
+        Nearest (not bilinear) upsampling is deliberate: it produces genuine piecewise-
+        constant blocks at the coarse levels, which is the structure meant to survive
+        minification. Bilinear would smooth exactly the edges that carry the effect.
+        """
+        if self.levels is None:
+            return self._unit
+        w = self.mixture_weights()                       # (L, uh, uw)
+        out = None
+        for l, u in enumerate(self._units):
+            up = F.interpolate(u.unsqueeze(0), size=(self.unit_height, self.unit_width),
+                               mode='nearest').squeeze(0)   # (C, uh, uw)
+            term = w[l].unsqueeze(0) * up
+            out = term if out is None else out + term
+        return out
+
+    def parameters(self):
+        """Every optimizable leaf, for handing to the optimizer in one call."""
+        if self.levels is None:
+            return [self._unit]
+        params = list(self._units)
+        if self.learn_mix:
+            params.append(self._mix)
+        return params
+
+    def clamp_units(self, eps=0.5):
+        """Project the texture leaves back into the L-inf ball of radius `eps`.
+
+        The mixture logits are deliberately NOT clamped: they are pre-softmax and
+        unbounded by design, and the softmax already constrains what they produce.
+        """
+        with torch.no_grad():
+            if self.levels is None:
+                self._unit.data = lp_projection(self._unit.data, eps, 'inf')
+            else:
+                for u in self._units:
+                    u.data = lp_projection(u.data, eps, 'inf')
+
     def mask_downsample(self, mask, op='interpolate', **kwargs):
         """Down-sample the mask for assembling the board."""
         valid_op = ['interpolate', 'conv', 'pool']
@@ -196,7 +333,9 @@ class DPABoard():
         y_res = self.board_height % self.unit_height
 
         num_repeat = (1, y_tile, x_tile) if self.colored else (3, y_tile, x_tile)
-        _board = self._unit.repeat(num_repeat)
+        # assemble_unit() returns `_unit` verbatim in the single-scale case, so this line
+        # is a no-op for every existing run.
+        _board = self.assemble_unit().repeat(num_repeat)
 
         # pad the board evenly to fit the target board size if the unit size does not divide the board size perfectly
         pad_x = (self.board_width - _board.shape[2]) // 2
