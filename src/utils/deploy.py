@@ -205,6 +205,42 @@ def prefilter_board(patch_img: torch.Tensor, scale_x: float, scale_y: float,
                             sigma=[max(sy, 1e-3), max(sx, 1e-3)])
 
 
+def sensor_psf(rendered_patch: torch.Tensor, sigma_px: float) -> torch.Tensor:
+    """Fixed screen-space blur approximating the camera's pixel-footprint integration
+    (optical PSF + sensor fill factor), applied AFTER the patch is warped onto the output
+    pixel grid.
+
+    This is NOT prefilter_board(). prefilter_board band-limits the board in BOARD coordinates
+    keyed to the minification factor, so near 1:1 (the mid field) it is almost inert -- it only
+    fixes the undersampling that happens when the patch is shrunk far away. sensor_psf acts in
+    SCREEN pixels at EVERY scale: it is the blur a real sensor applies even to a close, large,
+    un-minified patch. Mechanistically it is the operator that attenuates the near-Nyquist,
+    sub-pixel-phase energy that makes the left and right renders disagree -- the part the
+    differentiable point-sampler keeps but a real camera integrates away.
+
+    sigma_px is in OUTPUT/frame pixels. 0.0 reproduces the historical point-sampled render
+    exactly, so every existing result and the single-scale baseline are byte-unchanged unless a
+    caller opts in. Gradients flow through the blur (TF.gaussian_blur is conv2d-backed), so the
+    same call serves both evaluation and training-in-the-loop.
+
+    Args:
+        rendered_patch: (3, H_crop, W_crop) warped patch in screen space, differentiable
+        sigma_px: screen-space Gaussian sigma in frame pixels; <=0 is a no-op
+    Returns:
+        (3, H_crop, W_crop) blurred patch
+    """
+    if sigma_px <= 0:
+        return rendered_patch
+    _, h, w = rendered_patch.shape
+    # 3-sigma support, odd, and never larger than the crop along either axis
+    k = int(2 * math.ceil(3.0 * sigma_px) + 1)
+    k = min(k, h - (1 - h % 2), w - (1 - w % 2))
+    if k <= 1:
+        return rendered_patch
+    return TF.gaussian_blur(rendered_patch, kernel_size=[k, k],
+                            sigma=[max(sigma_px, 1e-3), max(sigma_px, 1e-3)])
+
+
 class StereoPatchDeployer:
     def __init__(self, sceneloader: str):
         """Initialize with stereo calibration.
@@ -852,7 +888,8 @@ class StereoPatchDeployer:
     def render_patch_torch(self, frame: np.ndarray, depth_map: np.ndarray,
                           patch_img: torch.Tensor, H_patch_to_frame: np.ndarray,
                           patch_corners_3d: np.ndarray,
-                          prefilter: float = 0.0) -> Tuple[torch.Tensor, np.ndarray]:
+                          prefilter: float = 0.0,
+                          psf_sigma: float = 0.0) -> Tuple[torch.Tensor, np.ndarray]:
         """Render patch with occlusion handling using pure PyTorch operations.
         
         This is a torch-compatible version of render_patch that preserves computational graphs for gradient-based optimization.
@@ -865,6 +902,10 @@ class StereoPatchDeployer:
             patch_corners_3d: corners' 3D positions (4, 3) for depth interpolation, numpy float64 array
             prefilter: anti-aliasing strength for minification; 0.0 (default) reproduces the
                 original point-sampling behaviour exactly. See prefilter_board().
+            psf_sigma: screen-space sensor-PSF blur (Gaussian sigma in frame pixels) applied to
+                the warped patch after sampling; 0.0 (default) is a no-op that reproduces the
+                original render exactly. Unlike prefilter it acts at every scale, including the
+                near-1:1 mid field. See sensor_psf().
         
         Returns:
             Tuple of:
@@ -1019,7 +1060,14 @@ class StereoPatchDeployer:
             padding_mode='zeros',
             align_corners=True
         ).squeeze(0)  # (3, H_crop, W_crop)
-        
+
+        # Sensor PSF: integrate over the pixel footprint in SCREEN space, after warping. This is
+        # the fixed camera blur that acts at every scale (prefilter above only touches heavy
+        # minification), so it is what attenuates the near-Nyquist, sub-pixel-phase energy the
+        # point-sampler keeps. No-op at psf_sigma=0, i.e. historical behaviour. See sensor_psf().
+        if psf_sigma > 0:
+            warped_patch = sensor_psf(warped_patch, psf_sigma)
+
         # ===== STEP 4: Check warped patch visibility =====
         # valid_patch_pixels (from Step 3) marks which crop pixels map to the patch interior.
         # Early exit if no valid pixels exist.
@@ -1379,7 +1427,8 @@ class StereoPatchDeployer:
     def render_patch_stereo(self,
                            deployment_info: DeploymentInfo,
                            patch_img: torch.Tensor,
-                           prefilter: float = 0.0) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
+                           prefilter: float = 0.0,
+                           psf_sigma: float = 0.0) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
         """Render given patch into all stereo frames using precomputed deployment info.
         
         This is the actual rendering step, separated from prepare_deployment() so that the same deployment geometry can be reused with different patch images (e.g., during gradient-based optimization).
@@ -1467,6 +1516,7 @@ class StereoPatchDeployer:
                 H_patch_to_frame_left,
                 corners_3d_left_i,
                 prefilter=prefilter,
+                psf_sigma=psf_sigma,
             )
             
             # Right view (mask from left view is used for loss computation)
@@ -1478,6 +1528,7 @@ class StereoPatchDeployer:
                 H_patch_to_frame_right,
                 corners_3d_right_i,
                 prefilter=prefilter,
+                psf_sigma=psf_sigma,
             )
             
             frames_with_patch += 1
