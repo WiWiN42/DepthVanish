@@ -86,6 +86,46 @@ The groups do not depend on each other. If other jobs hold some cards, start `FU
 `CAP16x18` first and `CAP8x9` afterwards. Batch 0 uses one card for about ten minutes, so start
 Batch 1 after it has finished, or leave that card out.
 
+### With only three free GPUs: three queues, one round per seed
+
+Nine runs on three cards take three rounds of about 4.7 hours. Each queue below runs one card
+through three runs one after another, arranged so that **every round holds one seed of every
+group** (round 1 = seed 0 of `FULL`, `CAP16x18`, `CAP8x9`; round 2 = seed 1; round 3 = seed 2).
+That gives a first reading of all three groups after the first round, and rotates the groups
+across the cards so no group is tied to one card. The decision rules are unchanged: they still
+need all three seeds, so a first-round reading is a look, not a verdict.
+
+```bash
+cat > run_batch1_queue.sh <<'EOF'
+#!/bin/bash
+# usage: bash run_batch1_queue.sh GPU NAME:SEED [NAME:SEED ...]   (runs them one after another)
+PY=/data3/luqi/yxing/conda_env/dpa/bin/python
+cd /data3/luqi/yxing/stereo_PhysicalAttack || exit 1
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+SAVE=/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/bandwidth
+gpu=$1; shift
+for item in "$@"; do
+  name=${item%%:*}; seed=${item##*:}
+  case $name in
+    FULL)     extra="" ;;
+    CAP16x18) extra="patch.leaf_size=16,18" ;;
+    CAP8x9)   extra="patch.leaf_size=8,9" ;;
+    *) echo "unknown group $name"; exit 1 ;;
+  esac
+  $PY src/opt_video_case_eot.py --cfg src/config/temporal/deeppruner.py \
+    --set exp.gpu=$gpu exp.save_dir=$SAVE exp.name=deeppruner_${name}_seed${seed} \
+          exp.round=300 exp.deterministic=true patch.init_noise=0.02 patch.init_seed=$seed $extra \
+    > run_${name}_seed${seed}.log 2>&1
+done
+EOF
+nohup bash run_batch1_queue.sh 0 FULL:0     CAP16x18:1 CAP8x9:2   > queue_gpu0.log 2>&1 &
+nohup bash run_batch1_queue.sh 5 CAP16x18:0 CAP8x9:1   FULL:2     > queue_gpu5.log 2>&1 &
+nohup bash run_batch1_queue.sh 6 CAP8x9:0   FULL:1     CAP16x18:2 > queue_gpu6.log 2>&1 &
+```
+
+A queue carries on to its next run if one run crashes, so check each `run_*.log` for a
+`Traceback` rather than only the queue logs.
+
 Afterwards, score the round-300 boards under the same imaging conditions as Batch 0:
 
 ```bash
