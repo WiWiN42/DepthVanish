@@ -72,16 +72,19 @@ launch () {   # name  gpu  seed  extra --set overrides...
           exp.round=300 exp.deterministic=true patch.init_noise=0.02 patch.init_seed=$seed "$@" \
     > run_${name}_seed${seed}.log 2>&1 &
 }
-# GPU indices are illustrative: use free ones and record them in the results table.
+# The box has 8 GPUs (indices 0-7), so eight of the nine runs start together and the ninth waits
+# for a card. GPU indices are illustrative: use free ones and record them in the results table.
 launch FULL     0 0;  launch FULL     1 1;  launch FULL     2 2
 launch CAP16x18 3 0 patch.leaf_size=16,18;  launch CAP16x18 4 1 patch.leaf_size=16,18
 launch CAP16x18 5 2 patch.leaf_size=16,18
 launch CAP8x9   6 0 patch.leaf_size=8,9;    launch CAP8x9   7 1 patch.leaf_size=8,9
-launch CAP8x9   8 2 patch.leaf_size=8,9
+# ninth run (CAP8x9 seed 2): start it on any card that frees up, e.g. GPU 0 once FULL seed 0 ends
+#   launch CAP8x9 0 2 patch.leaf_size=8,9
 ```
 
-With fewer than nine free GPUs, start `FULL` and `CAP16x18` first and `CAP8x9` second; the
-groups do not depend on each other.
+The groups do not depend on each other. If other jobs hold some cards, start `FULL` and
+`CAP16x18` first and `CAP8x9` afterwards. Batch 0 uses one card for about ten minutes, so start
+Batch 1 after it has finished, or leave that card out.
 
 Afterwards, score the round-300 boards under the same imaging conditions as Batch 0:
 
