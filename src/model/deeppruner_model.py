@@ -274,5 +274,5 @@ class DeepPrunerModel(object):
                 path to model weights
         '''
         self.model = torch.nn.DataParallel(self.model, device_ids=[self.device])
-        state_dict = torch.load(restore_path)
+        state_dict = torch.load(restore_path, weights_only=True)
         self.model.load_state_dict(state_dict['state_dict'], strict=True)
