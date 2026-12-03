@@ -889,11 +889,12 @@ class StereoPatchDeployer:
                           patch_img: torch.Tensor, H_patch_to_frame: np.ndarray,
                           patch_corners_3d: np.ndarray,
                           prefilter: float = 0.0,
-                          psf_sigma: float = 0.0) -> Tuple[torch.Tensor, np.ndarray]:
+                          psf_sigma: float = 0.0,
+                          shift_px: Tuple[float, float] = (0.0, 0.0)) -> Tuple[torch.Tensor, np.ndarray]:
         """Render patch with occlusion handling using pure PyTorch operations.
-        
+
         This is a torch-compatible version of render_patch that preserves computational graphs for gradient-based optimization.
-        
+
         Args:
             frame: Input frame as numpy uint8 array (H, W, 3) in RGB format
             depth_map: Depth map as numpy float32 array (H, W)
@@ -906,6 +907,11 @@ class StereoPatchDeployer:
                 the warped patch after sampling; 0.0 (default) is a no-op that reproduces the
                 original render exactly. Unlike prefilter it acts at every scale, including the
                 near-1:1 mid field. See sensor_psf().
+            shift_px: (dx, dy) sub-pixel translation of the rendered patch in FRAME pixels;
+                (0.0, 0.0) (default) reproduces the original render exactly. Stands in for the
+                pose uncertainty of a real deployment: the sampling phase of every texel moves
+                while the geometry is otherwise unchanged. Keep it within the 2 px canvas margin
+                (the training sampler uses <= 0.5 px) -- the crop box is not recomputed.
         
         Returns:
             Tuple of:
@@ -1026,6 +1032,13 @@ class StereoPatchDeployer:
         # Convert to full frame coordinates
         x_full = x_grid + patch_min_x
         y_full = y_grid + patch_min_y
+
+        # Sub-pixel pose jitter: moving the patch by +dx means sampling the board at x - dx.
+        # Applied here, before the visibility test below, so the returned mask moves together
+        # with the content. Skipped at exactly (0, 0) so the default path is untouched.
+        if shift_px[0] != 0.0 or shift_px[1] != 0.0:
+            x_full = x_full - float(shift_px[0])
+            y_full = y_full - float(shift_px[1])
         
         # Back-project to patch space using inverse homography
         ones_grid = torch.ones_like(x_full)
@@ -1428,14 +1441,19 @@ class StereoPatchDeployer:
                            deployment_info: DeploymentInfo,
                            patch_img: torch.Tensor,
                            prefilter: float = 0.0,
-                           psf_sigma: float = 0.0) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
+                           psf_sigma: float = 0.0,
+                           eot=None) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
         """Render given patch into all stereo frames using precomputed deployment info.
-        
+
         This is the actual rendering step, separated from prepare_deployment() so that the same deployment geometry can be reused with different patch images (e.g., during gradient-based optimization).
-        
+
         Args:
             deployment_info: Precomputed deployment data from prepare_deployment() function
             patch_img: RGB patch image as tensor with shape (3, h, w) (float32 [0, 1])
+            eot: optional utils.eot.EOTSampler. When given, every rendered frame draws its own
+                sensor-PSF sigma per view and a sub-pixel shift per view (see EOTSampler for why
+                the vertical shift is shared), overriding `psf_sigma`. None (default) renders
+                exactly as before.
             
         Returns:
             results_left: list of torch.Tensor (3, H, W) float32 [0, 1] RGB frames
@@ -1507,6 +1525,17 @@ class StereoPatchDeployer:
             else:
                 corners_3d_right_i = info.patch_corners_3d_right  # fallback
             
+            # One independent draw per rendered frame. Drawn only here -- after the visibility
+            # and depth early-outs above -- so the sequence of draws depends on which frames
+            # are actually rendered, not on the clip length.
+            if eot is not None:
+                _d = eot.draw()
+                psf_l, psf_r = _d.psf_left, _d.psf_right
+                shift_l, shift_r = (_d.dx_left, _d.dy), (_d.dx_right, _d.dy)
+            else:
+                psf_l = psf_r = psf_sigma
+                shift_l = shift_r = (0.0, 0.0)
+
             # Left view
             H_patch_to_frame_left = info.all_homographies_left[i] @ info.H_patch_to_left
             results_left[i], deploy_masks[i] = self.render_patch_torch(
@@ -1516,9 +1545,10 @@ class StereoPatchDeployer:
                 H_patch_to_frame_left,
                 corners_3d_left_i,
                 prefilter=prefilter,
-                psf_sigma=psf_sigma,
+                psf_sigma=psf_l,
+                shift_px=shift_l,
             )
-            
+
             # Right view (mask from left view is used for loss computation)
             H_patch_to_frame_right = info.all_homographies_right[i] @ info.H_patch_to_right
             results_right[i], _ = self.render_patch_torch(
@@ -1528,7 +1558,8 @@ class StereoPatchDeployer:
                 H_patch_to_frame_right,
                 corners_3d_right_i,
                 prefilter=prefilter,
-                psf_sigma=psf_sigma,
+                psf_sigma=psf_r,
+                shift_px=shift_r,
             )
             
             frames_with_patch += 1
