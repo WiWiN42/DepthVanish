@@ -31,6 +31,11 @@ model = dict(
         # victim only ever sees a printable board. Set alpha=gamma=0 alongside it: entropy
         # has zero gradient on an already-binary board.
         binarize_ste=False,
+        # --- read ONLY by src/opt_video_case_eot.py (the other scripts never look at it) ---
+        # Target for the victim's disparity inside the patch. 0 = historical (disparity -> 0).
+        # k > 0 asks for max(true disparity - k * u_px, 0): the prediction slides by k tile
+        # widths instead of collapsing to zero. Must exist here for `--set` to coerce it to int.
+        period_k=0,
     )
 )
 
@@ -74,9 +79,23 @@ patch = dict(
     #   every pixel sits on the threshold and sign(0)=+1 makes round 1 a uniformly white tile.
     init_noise=0.0,
     init_seed=0,
+    # --- read ONLY by src/opt_video_case_eot.py ---
+    # leaf_size: optimize a grid COARSER than the unit, each value covering several board pixels,
+    #   so the board cannot express detail the camera cannot resolve at the far end of the window
+    #   (docs/bandwidth_cap_design.md). (0, 0) = off. Must divide unit_size, e.g. (16,18) or
+    #   (8,9) for a (32,36) unit. Implemented as a single-level pyramid; mixture is off.
+    leaf_size=(0, 0),
 )
 
 deploy = dict(
     start_frame_idx=296, # frame index starts from 0
     frame_mask_left='/data3/luqi/yxing/stereo_PhysicalAttack/assets/masks/scene18_frame296_som_id5_mask.jpg.png',
+    # --- read ONLY by src/opt_video_case_eot.py ---
+    # Random imaging perturbation, redrawn per frame, per view, every round (utils/eot.py).
+    # eot_psf_range : (lo, hi) of the camera blur sigma in image pixels; (0.0, 0.0) = off
+    # eot_shift_px  : half-width of the random sub-pixel shift in image pixels (<= 0.5); 0.0 = off
+    # eot_seed      : seed of the sampler's own generator (never the global one)
+    eot_psf_range=(0.0, 0.0),
+    eot_shift_px=0.0,
+    eot_seed=0,
 )

@@ -244,7 +244,7 @@ def frame_metrics(pred: np.ndarray, gt_f: np.ndarray, mask: np.ndarray) -> dict:
 
 
 def render_subset(deployer, info, patch_img, frame_ids, prefilter: float = 0.0,
-                  psf_sigma: float = 0.0) -> dict:
+                  psf_sigma: float = 0.0, eot=None) -> dict:
     """Per-frame body of StereoPatchDeployer.render_patch_stereo(), for `frame_ids` only.
 
     WHY THIS EXISTS: render_patch_stereo() always loops over every frame of the clip
@@ -254,6 +254,10 @@ def render_subset(deployer, info, patch_img, frame_ids, prefilter: float = 0.0,
     wall-clock.  The per-frame logic below is copied verbatim from render_patch_stereo();
     the C-group sanity check against the run's own effect.csv is what guards against a
     transcription error.
+
+    `eot` (a utils.eot.EOTSampler, default None) draws a fresh blur and sub-pixel shift per
+    frame and view exactly as render_patch_stereo(eot=...) does, overriding `psf_sigma`.
+    None keeps every existing caller unchanged.
 
     Returns {frame: (left_tensor, right_tensor, deploy_mask)}.
     """
@@ -281,14 +285,22 @@ def render_subset(deployer, info, patch_img, frame_ids, prefilter: float = 0.0,
         if T_r is not None and T_ref_r is not None:
             c_r_i = ((T_r @ np.linalg.inv(T_ref_r)) @ c_r.T).T[:, :3]
 
+        if eot is not None:
+            _d = eot.draw()
+            psf_l, psf_r = _d.psf_left, _d.psf_right
+            shift_l, shift_r = (_d.dx_left, _d.dy), (_d.dx_right, _d.dy)
+        else:
+            psf_l = psf_r = psf_sigma
+            shift_l = shift_r = (0.0, 0.0)
+
         L, dm = deployer.render_patch_torch(
             st["left"]["rgb"], st["left"]["depth"], patch_img,
             info.all_homographies_left[i] @ info.H_patch_to_left, c_l_i,
-            prefilter=prefilter, psf_sigma=psf_sigma)
+            prefilter=prefilter, psf_sigma=psf_l, shift_px=shift_l)
         R, _ = deployer.render_patch_torch(
             st["right"]["rgb"], st["right"]["depth"], patch_img,
             info.all_homographies_right[i] @ info.H_patch_to_right, c_r_i,
-            prefilter=prefilter, psf_sigma=psf_sigma)
+            prefilter=prefilter, psf_sigma=psf_r, shift_px=shift_r)
         out[i] = (L, R, dm)
     return out
 

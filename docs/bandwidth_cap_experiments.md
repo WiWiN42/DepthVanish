@@ -1,0 +1,137 @@
+# Bandwidth-Cap Experiments: Batch 0 and Batch 1
+
+**What this document is for.** [`bandwidth_cap_design.md`](bandwidth_cap_design.md) argues that a
+board should only be allowed to express detail the camera can resolve across the whole
+deployment window. This note fixes the first two experiments that test it and, before anything
+runs, the rules that will be used to read the result.
+
+**Status.** Code is written and verified on synthetic input only; nothing here has run on the
+GPU box. Decision rules below are fixed now and are not to be adjusted after seeing results.
+
+**Vocabulary.** An *experiment group* is one set of `--set` overrides, run for several seeds.
+A *batch* is a set of groups started together. "Transitioned" means a run's mean suppression
+over the 37 deployed frames reached **0.25** at the last round; the baseline is bimodal
+(`baseline_regression/`), so each seed either reaches that level or stays near the floor.
+
+All paths are for the GPU box; run from the repository root and invoke scripts by path
+(`CLAUDE.md`, "Running").
+
+---
+
+## Step 0 — environment fingerprint (before any GPU run)
+
+Exactly the commands of [`baseline_regression/03_experiment_plan.md`](baseline_regression/03_experiment_plan.md)
+Step 0. The baseline's behaviour changed between Sep 1 and Oct 8 and nothing recorded the
+environment, so every new result should be traceable to one.
+
+## Batch 0 — reference boards, no training (~10 minutes, one GPU)
+
+Measures three existing boards under the imaging conditions of
+[`experiments/probes/robustness_probe.SETUP.md`](../experiments/probes/robustness_probe.SETUP.md).
+Their numbers are what Batch 1 is judged against, so they must come from the same invocation
+settings as Batch 1 (same seeds, same conditions).
+
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack
+R=results/temporal/multiscale
+python -u experiments/probes/robustness_probe.py \
+    --cfg src/config/temporal/deeppruner.py --set exp.gpu=0 \
+    --name batch0_reference \
+    --board MULTI_L4=$R/deeppruner_MULTI_L4_seed0/round200 \
+    --board C_learned_seed0=$R/deeppruner_C_learned_seed0/round200 \
+    --board A_single_seed1=$R/deeppruner_A_single_seed1/round200
+```
+
+Read `check.txt` first; if `MULTI_L4` does not PASS, stop and fix the probe, do not read the table.
+
+## Batch 1 — does capping the finest detail help? (9 runs, ~5 hours with one GPU each)
+
+Everything except the cap is held at the historical setting: target is disparity 0, no random
+perturbation, per-frame gradient equalization on, geometry seeded identically in every run.
+
+| group | extra override | finest detail | resolvable (≥ 1 image pixel) out to |
+|---|---|---|---|
+| `FULL` | none | 7.7 mm | 5.6 m |
+| `CAP16x18` | `patch.leaf_size=16,18` | 15.5 mm | 11.2 m |
+| `CAP8x9` | `patch.leaf_size=8,9` | 31.0 mm | 22.5 m |
+
+Three seeds each (`patch.init_seed` 0, 1, 2), 300 rounds (200 is too short: `C_learned_seed0` was
+still rising at round 200; round 200 stays readable from the checkpoints). `FULL` doubles as the
+check that `opt_video_case_eot.py` with every new option off behaves like the multiscale script
+with `n_levels=0`; its round-1 loss and `|sum of unit directions|` should agree with
+`A_single_seed*` to about 1 % (`baseline_regression/01_evidence.md` §2.4).
+
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack
+export CUBLAS_WORKSPACE_CONFIG=:4096:8            # must be set before CUDA starts (see the script)
+SAVE=/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/bandwidth
+launch () {   # name  gpu  seed  extra --set overrides...
+  local name=$1 gpu=$2 seed=$3; shift 3
+  nohup python src/opt_video_case_eot.py --cfg src/config/temporal/deeppruner.py \
+    --set exp.gpu=$gpu exp.save_dir=$SAVE exp.name=deeppruner_${name}_seed${seed} \
+          exp.round=300 exp.deterministic=true patch.init_noise=0.02 patch.init_seed=$seed "$@" \
+    > run_${name}_seed${seed}.log 2>&1 &
+}
+# GPU indices are illustrative: use free ones and record them in the results table.
+launch FULL     0 0;  launch FULL     1 1;  launch FULL     2 2
+launch CAP16x18 3 0 patch.leaf_size=16,18;  launch CAP16x18 4 1 patch.leaf_size=16,18
+launch CAP16x18 5 2 patch.leaf_size=16,18
+launch CAP8x9   6 0 patch.leaf_size=8,9;    launch CAP8x9   7 1 patch.leaf_size=8,9
+launch CAP8x9   8 2 patch.leaf_size=8,9
+```
+
+With fewer than nine free GPUs, start `FULL` and `CAP16x18` first and `CAP8x9` second; the
+groups do not depend on each other.
+
+Afterwards, score the round-300 boards under the same imaging conditions as Batch 0:
+
+```bash
+B=results/temporal/bandwidth
+python -u experiments/probes/robustness_probe.py \
+    --cfg src/config/temporal/deeppruner.py --set exp.gpu=0 --name batch1 \
+    $(for g in FULL CAP16x18 CAP8x9; do for s in 0 1 2; do \
+        echo --board ${g}_seed${s}=$B/deeppruner_${g}_seed${s}/round300; done; done)
+```
+
+### What is read, per run
+
+From `metrics.csv` / `effect.csv` at round 300 (clean, digital): mean suppression, coverage
+(fraction of the 37 frames with suppression ≥ 0.3), standard deviation across frames, mean
+difference between neighbouring frames. From `robustness_probe` (`summary.csv`): the same four
+numbers under `psf1+shift0.5`, and the retention (that condition's mean ÷ the clean mean).
+`shift_over_u` in `effect.csv` is read as a diagnostic, not a criterion.
+
+### Decision rules (fixed before running)
+
+Let a run be *transitioned* if its clean mean at round 300 is ≥ 0.25. Let the reference be the
+`MULTI_L4` row of Batch 0 under `psf1+shift0.5`: its coverage and its retention.
+
+| observation | reading |
+|---|---|
+| `FULL` transitions in **0 of 3** seeds | the box is still in the low population; **Batch 1 is inconclusive**, neither for nor against the cap. Run `baseline_regression` Arm A before reading anything else |
+| a cap group has ≥ 2 of 3 seeds that transitioned **and** whose `psf1+shift0.5` coverage ≥ the reference's **and** whose retention ≥ 0.8 | **the cap works at that level** |
+| `FULL` transitions in ≥ 1 seed, and a cap group transitions in **0 of 3** | **the cap at that level does not carry the effect**; this geometry needs detail finer than the camera resolves there |
+| a cap group transitions but its `psf1+shift0.5` coverage is below the reference's | the effect exists but does not survive the camera; the cap alone is not enough |
+| anything else | report the three criteria per group and do not claim a result |
+
+The retention threshold 0.8 is set against the reference board's measured 0.64 (mean 0.291 vs
+0.456 at blur σ = 1 on the 37 frames, without shift). The coverage threshold 0.3 and the
+transition level 0.25 are intuition, not measurements. Per the repository's sampling rule
+(`reproducibility_calibration.md` §4) three seeds make a graded comparison between groups
+usable only when the gap is large; small differences are to be reported as unresolved.
+
+### Cost and outputs
+
+About 4.7 GPU-hours per run (extrapolated from 3 h 10 min for 200 rounds in the earlier
+sweeps), 9 runs. Outputs: `results/temporal/bandwidth/deeppruner_<group>_seed<N>/` (standard run
+folder plus `metrics.csv` and `roundNNN/_unit.npy`) and
+`results/temporal/robustness_probe/{batch0_reference,batch1}/`.
+
+---
+
+## Not in this batch
+
+The period-locked target (`model.loss.period_k`) and the random imaging perturbation
+(`deploy.eot_*`) are implemented but deliberately not used here: Batch 1 isolates the cap, so a
+result cannot be attributed to anything else. They belong to Batch 2, whose design depends on
+what Batch 1 shows.
