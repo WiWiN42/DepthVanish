@@ -379,6 +379,12 @@ already worked.
 
 ## 12. Current status of the printability problem
 
+> **Update (Dec 2026).** The sweep described below ran on Sep 1–2 and did not settle the question:
+> it changed tile count and tile size at a constant 7.7 mm texel (and moved `B/w_unit`), so it
+> never varied the texel-per-pixel ratio `r` that decides whether a texture is resolvable. See
+> [`bandwidth_cap_design.md`](bandwidth_cap_design.md) §1 and §10; the text below is kept as the
+> record of the reasoning at the time.
+
 Both routes to binarity fail in the same band and succeed in the same band. The problem is
 therefore one of **resolution**, not loss design. The decisive pending experiment is the
 resolution sweep: `unit_size=(64,90)` holds `u_px` above 45 out to ~11 m, versus 4.5 m
