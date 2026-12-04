@@ -231,3 +231,48 @@ yet, so the pre-registered rules cannot be applied; only the clean (digital) hal
   boards also dip at frames 298–299 (about 5 m), which `FULL_seed1` does not.
 - Caveats: n = 3 per group, so differences in transition rate between groups (1/3, 2/3, 1/3) are
   not resolved; 300 rounds truncates both late transitions and the level reached.
+
+### Batch 1, scoring under imaging conditions (Dec 4; `results/temporal/robustness_probe/batch1/`)
+
+All nine boards pass the `effect.csv` check (clean mean within 0.006 of the run's own, per-frame
+correlation ≥ 0.984, read from the exact `_unit.npy`). Blur σ is in image pixels; every
+perturbed condition adds the ±0.5 px shift and averages 4 draws. Only the four boards that
+transitioned are shown (the other five sit at 0.06–0.09 clean and their retention is not
+meaningful). Reference for the rules, `MULTI_L4` at σ = 1: coverage 0.46, retention 0.63.
+
+| board | clean mean / coverage | σ=0.5 retention | σ=1 mean / coverage / retention | σ=1.5 retention | σ=2 retention |
+|---|---|---|---|---|---|
+| `FULL_seed1` | 0.443 / 0.86 | 0.88 | 0.277 / 0.44 / 0.62 | 0.46 | 0.30 |
+| `CAP16x18_seed0` | 0.466 / 0.84 | 0.93 | 0.323 / 0.62 / 0.69 | 0.51 | 0.37 |
+| `CAP16x18_seed1` | 0.501 / 0.89 | 0.95 | 0.373 / 0.74 / 0.75 | 0.59 | 0.44 |
+| `CAP8x9_seed1` | 0.451 / 0.86 | 0.94 | 0.350 / 0.68 / 0.78 | 0.57 | 0.39 |
+
+**Reading by the rules fixed above.** `CAP16x18` has two transitioned seeds and both clear the
+coverage condition (0.62, 0.74 ≥ 0.46), but neither clears retention ≥ 0.8 (0.69, 0.75).
+`CAP8x9` has one transitioned seed (0.78), so it fails the "≥ 2 of 3" condition as well. No
+group meets the "cap works" row. The "does not carry the effect" row (a cap group with 0 of 3
+transitions) and the "coverage below the reference" row are not triggered either, so the outcome
+is the last row: **no claim**. The direction matches what was expected before the run (capped
+boards keep more under blur than `FULL_seed1`), the size does not reach the preset bar.
+
+Other readings, none of them tested by a rule:
+- At σ = 1 the capped boards cover 0.62–0.74 of the frames against 0.44 for `FULL_seed1` and
+  0.46 for `MULTI_L4`. Retention gaps (0.69–0.78 against 0.62) are about as large as the spread
+  among the capped boards, with one transitioned `FULL` board; not resolved.
+- Linear interpolation between σ = 0.5 and 1 puts the blur at which retention falls to 0.8 at
+  about 0.65 for `FULL_seed1`, 0.77 and 0.88 for the two `CAP16x18` boards and 0.94 for
+  `CAP8x9_seed1`.
+- **The loss at σ = 1 is concentrated in the farthest frames, and the cap does not change that.**
+  Retention at σ = 1 by distance (7 frames beyond 11.2 m, 19 between 5.6 and 11.2 m, 11 closer):
+  beyond 11.2 m it is 0.07 (`FULL_seed1`), 0.11, 0.12 (`CAP16x18`) and 0.09 (`CAP8x9_seed1`),
+  although `CAP8x9` cells stay above one image pixel out to 22 m. Between 5.6 and 11.2 m it is
+  0.64 for `FULL` against 0.71–0.81 for the capped boards; closer than 5.6 m, 0.80 against
+  0.82–0.95. So a feature being resolvable (`r ≥ 1`) is not enough to survive a blur of a pixel
+  or so; the cap rule `texel ≥ Z_max / f` is a necessary condition, not a sufficient one.
+- **Exploratory, chosen after seeing the data and therefore not a test:** restricting the window
+  to the 30 frames closer than 11.2 m, at σ = 1 coverage / retention are 0.75 / 0.76, 0.91 / 0.82
+  and 0.83 / 0.86 for the three capped boards, against 0.53 / 0.71 for `FULL_seed1` and
+  0.57 / 0.71 for `MULTI_L4`.
+- Under blur the spread across frames grows (std 0.13–0.17 clean, 0.18–0.22 at σ = 1) while the
+  difference between neighbouring frames stays about the same, i.e. the uneven part is the far
+  end falling away rather than frames flickering.
