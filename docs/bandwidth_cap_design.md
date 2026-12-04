@@ -17,6 +17,13 @@ and is contrasted in §8.
 existing board; §3 onward is inference and is labelled as such. The experiments that would
 confirm or kill it are specified separately, with their decision rules fixed before they run.
 
+> **Update (Dec 4 2026).** Batch 1 tested it ([`bandwidth_cap_experiments.md`](bandwidth_cap_experiments.md),
+> Results). Capping the finest detail kept the digital effect and gave a modest gain in blur
+> robustness, but did not reach the preset bar and did not help the farthest frames: the cap rule
+> `texel ≥ Z_max / f` is necessary, not sufficient. The far end is weak even without blur. The
+> project's question was narrowed accordingly in [`far_range_design.md`](far_range_design.md),
+> which is now the reference; this note is kept as the record of the reasoning at the time.
+
 ---
 
 ## 1. The governing quantity is texel-per-pixel, not tile-per-pixel
