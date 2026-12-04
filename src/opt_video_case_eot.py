@@ -28,6 +28,7 @@ from utils.metric import cal_metric
 from utils.loss import regional_mean_square_error, entropy_loss, total_variation_loss, disparity_ratio_loss
 from utils.tool import SignMaskSTE
 from utils.eot import EOTSampler
+from utils.proxies import board_proxies
 
 # ---------------------------------------------------------------------------------------
 # Physical-robustness variant of opt_video_case_multiscale.py. See docs/bandwidth_cap_design.md
@@ -346,6 +347,64 @@ if valid_start_idx is not None:
     filtered_deploy_range = range(valid_start_idx, deploy_idx_range.stop)
 else:
     raise ValueError("No valid deployment frames found within the specified depth threshold. Please check the surface mask and its depth.")
+# === Which window frames give gradient, which are held out, how the window is split for reporting ===
+# docs/far_range_experiments/05_batch2_transfer_matrix.md. All three keys default to "off", which
+# is the historical behaviour: every window frame gives gradient and nothing is held out. A frame
+# that gives no gradient is still rendered and scored at every checkpoint round (forward only), so
+# a board can be trained on one distance range and measured on all of them.
+def _range_cfg(key, n):
+    v = tuple(int(x) for x in cfg.deploy[key]) if key in cfg.deploy else (0,) * n
+    assert len(v) == n, f"deploy.{key} needs {n} integers, got {v}"
+    return v
+
+_train_frames = _range_cfg('train_frames', 2)
+_holdout_cfg = _range_cfg('holdout_frames', 4)
+set_cuts = _range_cfg('set_cuts', 2)
+holdout_set = set()
+if any(_holdout_cfg):
+    for _a, _b in ((_holdout_cfg[0], _holdout_cfg[1]), (_holdout_cfg[2], _holdout_cfg[3])):
+        assert _a <= _b, f"deploy.holdout_frames block ({_a}, {_b}) is empty"
+        holdout_set |= set(range(_a, _b + 1))
+holdout_set &= set(filtered_deploy_range)
+if any(_train_frames):
+    assert _train_frames[0] <= _train_frames[1], f"deploy.train_frames {_train_frames} is empty"
+    _train_pool = {f for f in filtered_deploy_range if _train_frames[0] <= f <= _train_frames[1]}
+else:
+    _train_pool = set(filtered_deploy_range)
+grad_frames = _train_pool - holdout_set
+assert grad_frames, "no frame gives gradient: check deploy.train_frames / deploy.holdout_frames"
+
+
+def split_code(i):
+    """0 = gives gradient, 1 = held out, 2 = in the window but untrained (written to effect.csv as a
+    number, not a word: utils.plotting reads the file with genfromtxt.)"""
+    return 1 if i in holdout_set else (0 if i in grad_frames else 2)
+
+
+def set_name(i):
+    if not any(set_cuts):
+        return None
+    return 'far' if i <= set_cuts[0] else ('mid' if i <= set_cuts[1] else 'near')
+
+
+def _runs(frames):
+    """'270-276,281-285' style summary of a set of frame numbers, for the log."""
+    fr = sorted(frames)
+    out, k = [], 0
+    while k < len(fr):
+        j = k
+        while j + 1 < len(fr) and fr[j + 1] == fr[j] + 1:
+            j += 1
+        out.append(f"{fr[k]}-{fr[j]}" if j > k else f"{fr[k]}")
+        k = j + 1
+    return ",".join(out) or "(none)"
+
+
+logger.info(f"Frame sets: window {_runs(filtered_deploy_range)} ({len(filtered_deploy_range)} frames); "
+            f"give gradient {_runs(grad_frames)} ({len(grad_frames)}); held out {_runs(holdout_set)} ({len(holdout_set)})")
+if any(set_cuts):
+    for _n in ('far', 'mid', 'near'):
+        logger.info(f"  reporting set {_n}: {_runs([f for f in filtered_deploy_range if set_name(f) == _n])}")
 logger.info("✓ Deployment preparation complete")
 logger.info(f"  Visible frame range: [{deployment_info.start_idx}, {deployment_info.end_idx}]")
 logger.info(f"  Deploy {max_distance}m frame range: [{valid_start_idx}, {deploy_idx_range.stop}]")
@@ -404,14 +463,19 @@ effect_history = {}   # {round: (frames, suppression)}
 effect_csv = os.path.join(save_dir, 'effect.csv')
 with open(effect_csv, 'w') as f:
     f.write("round,frame,gt_depth_m,pred_depth_m,gt_disp_px,pred_disp_px,suppression,"
-            "suppression_eroded,u_px,shift_over_u\n")
+            "suppression_eroded,u_px,shift_over_u,split\n")
 
 # Per-checkpoint summary of the three things a board is judged on: how many frames it works on
 # (coverage), how evenly (std / adjacent-frame difference), and how well on average.
 metrics_csv = os.path.join(save_dir, 'metrics.csv')
 COVERAGE_THRESHOLD = 0.3   # a frame "works" when suppression >= this
 with open(metrics_csv, 'w') as f:
-    f.write("round,n_frames,mean,coverage,std,adjacent_diff,min\n")
+    f.write("round,n_frames,mean,coverage,std,adjacent_diff,min,train_mean,far_cov,mid_cov,near_cov,held_cov\n")
+
+# Printability proxies of the assembled unit at every checkpoint (utils/proxies.py).
+proxies_csv = os.path.join(save_dir, 'proxies.csv')
+with open(proxies_csv, 'w') as f:
+    f.write("round,hf_share,tone_share,std\n")
 
 # Period-locked target. 0 keeps the historical target (predicted disparity -> 0). k > 0 targets
 # max(true disparity - k * u_px, 0): the prediction slides by k tile widths. See
@@ -508,9 +572,12 @@ for rnd in range(1, cfg.exp.round+1):
 
     for i, (imgL, imgR, deploy_mask) in enumerate(zip(results_left, results_right, tracked_masks)):
 
-        if i not in filtered_deploy_range and not is_checkpoint_round:
-            # This frame contributes nothing this round: it's outside filtered_deploy_range
-            # (no loss/backward) and this isn't a checkpoint round (nothing gets saved). The
+        in_window = i in filtered_deploy_range
+        trains = i in grad_frames
+        if not trains and not is_checkpoint_round:
+            # This frame contributes nothing this round: it gives no gradient (outside the window,
+            # held out, or outside deploy.train_frames) and this isn't a checkpoint round (nothing
+            # gets saved or scored). The
             # stereo model forward pass is by far the most expensive thing in this loop --
             # running it on every non-deploy frame of the clip, every round, for a result
             # that's immediately discarded (see the `del ... perturb_disp` below) dominates
@@ -530,10 +597,10 @@ for rnd in range(1, cfg.exp.round+1):
         imgL = imgL.unsqueeze(0).to(device)
         imgR = imgR.unsqueeze(0).to(device)
 
-        with torch.set_grad_enabled(i in filtered_deploy_range):
+        with torch.set_grad_enabled(trains):
             perturb_disp = model.forward(imgL, imgR).squeeze()
 
-        if i in filtered_deploy_range:
+        if trains:
 
             if not np.any(deploy_mask):
                 # render_patch_torch can legitimately return an all-empty visibility mask for
@@ -694,7 +761,15 @@ for rnd in range(1, cfg.exp.round+1):
             # np.any(deploy_mask) must match the loss branch above: gt_disp_fitted is only
             # computed there, and an empty mask would otherwise pair a nan prediction with a
             # stale gt_disp_fitted carried over from an earlier frame.
-            if i in filtered_deploy_range and np.any(deploy_mask):
+            if in_window and not trains and np.any(deploy_mask):
+                # Scored but gives no gradient (held out, or outside deploy.train_frames): the
+                # fitted ground truth is normally computed in the loss branch, which was skipped.
+                gt_disp = scene_loader.compute_disparity_from_depth(scene_loader.get_frame(frame_idx=i)['depth'], frame_idx=i)
+                if isinstance(gt_disp, np.ndarray):
+                    gt_disp = torch.from_numpy(gt_disp).float()
+                gt_disp_fitted = fit_disparity_plane(
+                    gt_disp, (deployment_info.all_masks[i] > 0.5) & deploy_mask, deploy_mask)
+            if in_window and np.any(deploy_mask):
                 # Second measurement over a 1px-eroded mask. deploy_mask is
                 # (visibility > 0.5), so its boundary ring is partial-coverage pixels --
                 # part patch, part background -- whose disparity sits between the attacked
@@ -713,6 +788,7 @@ for rnd in range(1, cfg.exp.round+1):
                     perturb_disp[deploy_mask].detach().mean().item(),
                     gt_disp_fitted[eroded].mean().item(),
                     perturb_disp[eroded].detach().mean().item(),
+                    split_code(i),
                 ))
 
             logger.info(f"✓ [Checkpoint {rnd:03d}] All files saved")
@@ -738,6 +814,12 @@ for rnd in range(1, cfg.exp.round+1):
         # slightly different board than the one that ran.
         np.save(os.path.join(save_dir, f'round{rnd:03d}', '_unit.npy'),
                 board_manager.assemble_unit().detach().cpu().numpy().astype(np.float32))
+
+        _px = board_proxies(board_manager.assemble_unit().detach().cpu().numpy())
+        with open(proxies_csv, 'a') as f:
+            f.write(f"{rnd},{_px['hf_share']:.4f},{_px['tone_share']:.4f},{_px['std']:.4f}\n")
+        logger.info(f"[Round {rnd:03d}] proxies  hf_share={_px['hf_share']:.3f}  "
+                    f"tone_share={_px['tone_share']:.3f}  std={_px['std']:.3f}")
 
         if patch_levels:
             # Per-level textures and their mixture maps. Without these the assembled unit is
@@ -776,6 +858,7 @@ for rnd in range(1, cfg.exp.round+1):
     if is_checkpoint_round and effect_rows:
         ef = np.array(effect_rows, dtype=float)
         ef_frames, ef_gt_disp, ef_pred_disp = ef[:, 0], ef[:, 1], ef[:, 2]
+        ef_split = ef[:, 5]
         ef_supp_eroded = 1.0 - ef[:, 4] / (ef[:, 3] + 1e-9)
         ef_gt_depth = focal_baseline / np.maximum(ef_gt_disp, 1e-6)
         ef_pred_depth = focal_baseline / np.maximum(ef_pred_disp, 1e-6)
@@ -789,7 +872,8 @@ for rnd in range(1, cfg.exp.round+1):
             for k in range(len(ef_frames)):
                 f.write(f"{rnd},{int(ef_frames[k])},{ef_gt_depth[k]:.4f},{ef_pred_depth[k]:.4f},"
                         f"{ef_gt_disp[k]:.4f},{ef_pred_disp[k]:.4f},{ef_supp[k]:.4f},"
-                        f"{ef_supp_eroded[k]:.4f},{ef_u_px[k]:.4f},{ef_shift_over_u[k]:.4f}\n")
+                        f"{ef_supp_eroded[k]:.4f},{ef_u_px[k]:.4f},{ef_shift_over_u[k]:.4f},"
+                        f"{int(ef_split[k])}\n")
 
         # The three judging criteria, over the frames this checkpoint measured (frames come out
         # of the loop in clip order, so adjacent entries are adjacent frames):
@@ -799,9 +883,19 @@ for rnd in range(1, cfg.exp.round+1):
         ef_coverage = float((ef_supp >= COVERAGE_THRESHOLD).mean())
         ef_std = float(ef_supp.std())
         ef_adjacent = float(np.abs(np.diff(ef_supp)).mean()) if len(ef_supp) > 1 else 0.0
+        # Per-group readings for docs/far_range_experiments: the mean over the frames that give
+        # gradient (what "transitioned" is judged on), coverage per reporting set, and coverage on
+        # the held-out frames. nan when the group is empty or the option is off.
+        def _cov(mask):
+            return f"{float((ef_supp[mask] >= COVERAGE_THRESHOLD).mean()):.4f}" if mask.any() else "nan"
+        _tr = ef_split == 0
+        _names = np.array([set_name(int(f)) or '' for f in ef_frames])
         with open(metrics_csv, 'a') as f:
             f.write(f"{rnd},{len(ef_supp)},{ef_supp.mean():.4f},{ef_coverage:.4f},{ef_std:.4f},"
-                    f"{ef_adjacent:.4f},{ef_supp.min():.4f}\n")
+                    f"{ef_adjacent:.4f},{ef_supp.min():.4f},"
+                    f"{(f'{ef_supp[_tr].mean():.4f}' if _tr.any() else 'nan')},"
+                    f"{_cov(_names == 'far')},{_cov(_names == 'mid')},{_cov(_names == 'near')},"
+                    f"{_cov(ef_split == 1)}\n")
 
         plot_effect_curve(
             ef_frames, ef_gt_depth, ef_pred_depth, ef_gt_disp, ef_pred_disp,

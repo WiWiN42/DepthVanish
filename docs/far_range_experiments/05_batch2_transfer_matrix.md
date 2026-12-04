@@ -26,9 +26,10 @@ board; the far end dies at half a pixel of blur). This batch therefore:
   - *tone share*: fraction of unit values with |value| > 0.25 (how close to the extremes, i.e.
     how clear and high-contrast the board is), together with the unit's standard deviation;
 - applies a **gate**: a board counts towards the goal only if its high-frequency share is at most
-  **0.15** (*initial*; the Batch 1 boards read 0.29 `FULL_seed1`, 0.13–0.14 `CAP16x18`,
-  0.08 `CAP8x9_seed1` on an earlier computation, and the proxy is recomputed for them with this
-  definition as calibration before the gate is used);
+  **0.15** (*initial*). Calibration, with the definition implemented in `src/utils/proxies.py`
+  and computed on the round-300 boards of Batch 1: `FULL_seed1` 0.32, `CAP16x18_seed0` 0.20,
+  `CAP16x18_seed1` 0.17, `CAP8x9_seed1` 0.08, `CAP8x9_seed0` 0.09 (tone share 0.65–0.85, std
+  0.26–0.37). So the gate passes the 8×9 grids and rejects the finer ones, which is its intent;
 - finishes, for boards that pass, with a blur readout (`robustness_probe`: σ = 0.5 and 1 plus
   shift), reported by distance set. Blur *training* stays shelved.
 
@@ -92,24 +93,42 @@ measurement): `ALL` ≈ 4.1 h, `FAR` ≈ 1.7 h each, `NEAR` ≈ 0.8 h at 300 rou
 in total, about 4 h on three cards (one card `ALL`; one `FAR` seed 0 then 1; one `FAR` seed 2 then
 `NEAR`).
 
-## 3. Code to write (all new options default to the historical behaviour)
+## 3. Code (written Dec 5; all new options default to the historical behaviour)
 
-In `src/opt_video_case_eot.py` and `src/config/temporal/deeppruner.py`:
+In `src/opt_video_case_eot.py`, `src/config/temporal/deeppruner.py`, and the new
+`src/utils/proxies.py`. The frame sets are given as **frame numbers** in the config (inclusive
+ranges), not re-derived from `u_px` at start-up: the `u_px` in `effect.csv` comes from the fitted
+disparity inside the patch and a start-up derivation from surface depth differs from it by 1–2 %,
+which is enough to move the frames next to the cut points (285/286, 300/301).
 
-- `deploy.train_set` (`'all'` | `'far'` | `'near'`; default `'all'`) and `deploy.holdout`
-  (`'none'` | `'v1'`; default `'none'`); `'v1'` is the two blocks above. Sets are derived from each
-  frame's `u_px` with cut points 24 and 46; the script logs the resulting frame lists, and the
-  start-up check is that they match section 1.
-- The frame loop's gradient set is `filtered_deploy_range ∩ train set − held-out`; every other
-  frame of the window is forwarded only on checkpoint rounds and scored there.
-- `effect.csv` gains a `split` column (`train` / `held_out` / `untrained`); `metrics.csv` gains
-  per-set (far/mid/near) coverage and mean, split by `split`.
-- The proxies of section 0 written at each checkpoint next to `_unit.npy`.
-- Equalization is unchanged: held-out and untrained frames take no part in the normalization.
+| key | meaning | default (= off) |
+|---|---|---|
+| `deploy.train_frames` | `(first, last)`: only window frames in this range give gradient | `(0, 0)` = all |
+| `deploy.holdout_frames` | `(a0, a1, b0, b1)`: two blocks scored but never given gradient | `(0,0,0,0)` = none |
+| `deploy.set_cuts` | `(far_last, mid_last)`: reporting sets far / mid / near | `(0, 0)` = no sets |
 
-Checks before launch (CPU or one GPU, minutes): with the defaults the first-round loss and
-`|sum of unit directions|` agree with `CAP8x9` to about 1 %; the logged frame lists match
-section 1; a held-out frame has zero gradient contribution.
+Behaviour: a frame that gives no gradient is rendered and scored (forward only) at checkpoint
+rounds and skipped otherwise; the gradient loop, the equalization and `d1/epe` see only the frames
+that give gradient. `effect.csv` gains a numeric `split` column (0 trained, 1 held out, 2 in the
+window but untrained; numeric because `utils.plotting` reads the file with `genfromtxt`);
+`metrics.csv` gains `train_mean, far_cov, mid_cov, near_cov, held_cov` (`nan` when empty);
+`proxies.csv` holds the proxies per checkpoint. The start-up log lists the resulting frame sets.
+The key values of this batch: `holdout_frames=277,280,291,294`, `set_cuts=285,300`,
+`train_frames=270,285` (`FAR`) or `301,306` (`NEAR`), none for `ALL`. The log must then show
+give-gradient frames `270-276,281-290,295-306` (29) for `ALL`, `270-276,281-285` (12) for `FAR`,
+`301-306` (6) for `NEAR`, and held out `277-280,291-294` (8) in all three. The set logic was
+checked offline on exactly these values; the full script has not run on this machine.
+
+**Checks before launch** (GPU box, one card, a few minutes; output to a scratch folder):
+
+1. *Defaults reproduce the earlier script.* `patch.leaf_size=8,9 patch.init_seed=1 exp.round=1
+   exp.n_checkpoint=1` with none of the new keys. Reference from the `CAP8x9_seed1` log: round-1
+   `|sum of unit directions|=7.23`, `Mean Loss: 2801.827` (37 frames). They should agree (the
+   script is deterministic).
+2. *The new path runs.* The same with `deploy.train_frames=270,285
+   deploy.holdout_frames=277,280,291,294 deploy.set_cuts=285,300`: the start-up log lists FAR 12 /
+   held out 8; `effect.csv` has 37 rows for round 1 with `split` 0 for 270–276 and 281–285, 1 for the
+   held-out frames, 2 for the others; `metrics.csv` and `proxies.csv` have a row.
 
 An analysis script `experiments/probes/transfer_matrix.py` (with a Chinese SETUP, per the probe
 convention) reads the run folders and writes the matrix, the proxies and a side-by-side board
@@ -154,14 +173,49 @@ trained-frame numbers say.
 
 ## 6. Launch and order of steps
 
-1. Commit the current docs (convention: before code changes).
-2. Write the code of section 3 and run its checks.
-3. Launch (commands will be written here once the code exists; same structure as
-   `bandwidth_cap_experiments.md`, three queues on three free cards, `FAR` first so the key comparison reads earliest; `ALL` starts at once on its own card).
-4. While it runs: write the analysis script; compute the proxies for the Batch 1 boards as
-   calibration for the gate.
+1. Commit the docs. **Done** (`7f1c8fa`).
+2. Write the code of section 3. **Done**, uncommitted; run its two checks first.
+3. Launch (below).
+4. While it runs: write the analysis script (`experiments/probes/transfer_matrix.py`).
 5. Read by section 5; fill in *Results* below.
 6. Blur readout (section 0) for the boards that pass.
+
+### Launch commands (GPU box; assumes cards 0, 5, 6 are the free ones)
+
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack
+git pull
+cat > run_batch2_queue.sh <<'EOF'
+#!/bin/bash
+# usage: bash run_batch2_queue.sh GPU NAME:SEED [NAME:SEED ...]   (one after another)
+PY=/data3/luqi/yxing/conda_env/dpa/bin/python
+cd /data3/luqi/yxing/stereo_PhysicalAttack || exit 1
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+SAVE=/data3/luqi/yxing/stereo_PhysicalAttack/results/temporal/transfer
+gpu=$1; shift
+for item in "$@"; do
+  name=${item%%:*}; seed=${item##*:}
+  case $name in
+    ALL)  extra="" ;;
+    FAR)  extra="deploy.train_frames=270,285" ;;
+    NEAR) extra="deploy.train_frames=301,306" ;;
+    *) echo "unknown group $name"; exit 1 ;;
+  esac
+  $PY src/opt_video_case_eot.py --cfg src/config/temporal/deeppruner.py \
+    --set exp.gpu=$gpu exp.save_dir=$SAVE exp.name=deeppruner_${name}_seed${seed} \
+          exp.round=300 exp.deterministic=true patch.init_noise=0.02 patch.init_seed=$seed \
+          patch.leaf_size=8,9 deploy.holdout_frames=277,280,291,294 deploy.set_cuts=285,300 $extra \
+    > run_${name}_seed${seed}.log 2>&1
+done
+EOF
+nohup bash run_batch2_queue.sh 0 ALL:0          > queue2_gpu0.log 2>&1 &
+nohup bash run_batch2_queue.sh 5 FAR:0 FAR:1    > queue2_gpu5.log 2>&1 &
+nohup bash run_batch2_queue.sh 6 FAR:2 NEAR:0   > queue2_gpu6.log 2>&1 &
+```
+
+A queue carries on if one run crashes, so check each `run_*.log` for a `Traceback`. Round time in
+Batch 1 was about 56 s for 37 frames, so expect roughly 3.7 h for `ALL`, 1.5 h for each `FAR`, 0.7 h
+for `NEAR` (estimates).
 
 ## Results
 

@@ -98,4 +98,16 @@ deploy = dict(
     eot_psf_range=(0.0, 0.0),
     eot_shift_px=0.0,
     eot_seed=0,
+    # Which frames give gradient, which are held out, and how the window is split for reporting
+    # (docs/far_range_experiments/05_batch2_transfer_matrix.md). Frame NUMBERS of the clip, all
+    # ranges inclusive, so a set is exactly what the design note says and not a re-derivation from
+    # u_px. (0, 0...) = off = the historical behaviour: every frame of the window gives gradient.
+    #   train_frames   (first, last): only window frames in this range give gradient
+    #   holdout_frames (a0, a1, b0, b1): two blocks scored every checkpoint but never given gradient
+    #   set_cuts       (far_last, mid_last): far = frames <= far_last, mid = up to mid_last, near = rest
+    # Every window frame is still scored at each checkpoint; effect.csv labels each row with
+    # `split` (0 = trained, 1 = held out, 2 = in the window but untrained).
+    train_frames=(0, 0),
+    holdout_frames=(0, 0, 0, 0),
+    set_cuts=(0, 0),
 )
