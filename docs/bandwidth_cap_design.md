@@ -228,6 +228,10 @@ on the cap cannot be attributed to it or the reverse.
   (`D_eff/d_min = 0.37` with a 98 % prefilter retention): the first reads M1, the second reads
   "contradiction". The probe printed M1. The PSF curves of §2 here are the more reliable
   evidence and are what this note relies on.
+- §9's "mean shift of about one tile width" is `1.91 × suppression` by construction
+  (`gt_disp / u_px = B / w_unit` is constant), so it was never evidence that the prediction slides
+  by a period. The period-locked target is the same as a ratio target `(1 − k/1.91)·gt`. Noted
+  Dec 4; see `far_range_experiments/README.md`.
 - All probe numbers above come from a single board, and boards from identical runs are ~95 %
   decorrelated. Treat the *shape* (close robust, mid fragile, far dead) as the finding and the
   individual retention values as one sample.

@@ -142,7 +142,9 @@ From `metrics.csv` / `effect.csv` at round 300 (clean, digital): mean suppressio
 (fraction of the 37 frames with suppression ≥ 0.3), standard deviation across frames, mean
 difference between neighbouring frames. From `robustness_probe` (`summary.csv`): the same four
 numbers under `psf1+shift0.5`, and the retention (that condition's mean ÷ the clean mean).
-`shift_over_u` in `effect.csv` is read as a diagnostic, not a criterion.
+`shift_over_u` in `effect.csv` is read as a diagnostic, not a criterion. (Noted Dec 4: it equals
+`1.91 × suppression` exactly, so it adds nothing to the suppression column; the "0.7–1.4 tile
+widths" in the Results below is that restated.)
 
 ### Decision rules (fixed before running)
 

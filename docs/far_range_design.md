@@ -120,6 +120,10 @@ proposed. None has been tested.
   width (0.7–1.4 across the working boards) is a per-patch average. It could come from the network
   choosing a neighbouring-period match (two modes in the per-pixel disparities) or from several
   candidate matches being averaged (one intermediate mode). The two imply different textures.
+  **Correction (Dec 4):** that shift is `shift_over_u = 1.91 × suppression` exactly (because
+  `gt_disp / u_px = B / w_unit = 1.91`), so it is suppression restated and was never evidence for
+  either reading; a third picture (some pixels unfooled, the rest strongly wrong) fits equally.
+  Only a per-pixel measurement decides, see `far_range_experiments/02_diagnostics.md` D1.
 
 ## 6. Question 1: what texture
 
@@ -173,6 +177,10 @@ gradient and not for robustness (it is a different purpose from the shelved blur
    rounds (late onset makes 300 too short): deficit-aware objective (7.1), coarse-to-fine schedule
    (7.2), area-integrated rendering (7.3). The primary metric is coverage over the far part of the
    window; the other criteria are reported.
+
+The candidate experiments, grouped by importance with their costs and dependencies, are in
+[`far_range_experiments/`](far_range_experiments/README.md); that directory refines this section
+and the order is chosen there.
 
 ## 9. Open decisions
 
