@@ -178,3 +178,56 @@ The period-locked target (`model.loss.period_k`) and the random imaging perturba
 (`deploy.eot_*`) are implemented but deliberately not used here: Batch 1 isolates the cap, so a
 result cannot be attributed to anything else. They belong to Batch 2, whose design depends on
 what Batch 1 shows.
+
+---
+
+## Results
+
+### Batch 0 (Dec 3)
+
+All three reference boards pass the `effect.csv` check; numbers are in
+[`experiments/probes/robustness_probe.SETUP.md`](../experiments/probes/robustness_probe.SETUP.md).
+The reference used by the Batch 1 rules, `MULTI_L4` under blur σ = 1 plus shift: coverage 0.46,
+retention 0.63.
+
+### Batch 1, training part (finished Dec 4; 9 runs, 300 rounds, no errors, ~5.2 h per run)
+
+The scoring under imaging conditions (`robustness_probe`, `--name batch1`) has **not** been run
+yet, so the pre-registered rules cannot be applied; only the clean (digital) half is below.
+
+| run | first round with mean ≥ 0.25 | mean @200 | mean @300 | coverage @300 | std | adjacent diff | min |
+|---|---|---|---|---|---|---|---|
+| `FULL_seed0` | — | 0.067 | 0.094 | 0.16 | 0.154 | 0.086 | −0.01 |
+| `FULL_seed1` | 240 | 0.057 | **0.441** | 0.86 | 0.127 | 0.078 | +0.19 |
+| `FULL_seed2` | — | 0.074 | 0.078 | 0.11 | 0.165 | 0.028 | −0.01 |
+| `CAP16x18_seed0` | 220 | 0.181 | **0.472** | 0.81 | 0.175 | 0.083 | +0.05 |
+| `CAP16x18_seed1` | 80 | 0.485 | **0.497** | 0.89 | 0.170 | 0.055 | +0.09 |
+| `CAP16x18_seed2` | — | 0.054 | 0.057 | 0.11 | 0.160 | 0.051 | −0.20 |
+| `CAP8x9_seed0` | — | 0.076 | 0.073 | 0.11 | 0.206 | 0.042 | −0.24 |
+| `CAP8x9_seed1` | 220 | 0.124 | **0.448** | 0.81 | 0.174 | 0.079 | +0.01 |
+| `CAP8x9_seed2` | — | 0.076 | 0.072 | 0.14 | 0.207 | 0.066 | −0.25 |
+
+- **Runs that transitioned (mean ≥ 0.25 at round 300):** `FULL` 1 of 3, `CAP16x18` 2 of 3,
+  `CAP8x9` 1 of 3. By the rules, `FULL` is not "0 of 3" (Batch 1 is not inconclusive) and no cap
+  group is "0 of 3". Only `CAP16x18` has ≥ 2 transitioned seeds; whether it passes the coverage and
+  retention conditions needs the imaging-condition scoring.
+- **Onset is late and the 200-round budget hides it.** Three of the four transitions happen at
+  rounds 220–240; at round 200 only one of nine runs is above 0.25, and `FULL` reads
+  0.067 / 0.057 / 0.074, the pattern of the Oct–Nov runs in `baseline_regression/`. Three of the four
+  transitioned runs were still rising at round 300 (+0.07, +0.10, +0.12 over rounds 250–300), so
+  300 rounds is also not convergence.
+- **Two kinds of end state.** Transitioned runs have effect in every distance band at round 300
+  (near 0.64–0.75, mid 0.43–0.57, far 0.36–0.39) and a mean prediction shift of 0.7–1.4 tile widths.
+  Runs that did not transition have effect only near (0.31–0.49), none in mid and far, and a
+  higher board contrast (std 0.34–0.37 against 0.26–0.30).
+- **The coarse layout carries the effect.** All five boards that work (these four plus
+  `MULTI_L4`) share one layout: dark upper part, a grey horizontal band in the lower part, a bright
+  vertical strip near an edge. `CAP8x9_seed1`, with 72 free parameters, has it and reaches 0.448,
+  the same level as `FULL_seed1` (0.441), which carries extra fine speckle. The boards that did not
+  transition have a diagonal bright stripe instead. Share of the unit's energy above half the
+  sampling limit: `FULL_seed1` 0.29, `MULTI_L4` 0.24, `CAP16x18` 0.13–0.14, `CAP8x9_seed1` 0.08.
+- **Frames that stay weak are the same ones across boards:** the farthest frames (270–274,
+  12.5–14.5 m) and frame 278 (10.8 m) in all five working boards, `MULTI_L4` included. The cap
+  boards also dip at frames 298–299 (about 5 m), which `FULL_seed1` does not.
+- Caveats: n = 3 per group, so differences in transition rate between groups (1/3, 2/3, 1/3) are
+  not resolved; 300 rounds truncates both late transitions and the level reached.
