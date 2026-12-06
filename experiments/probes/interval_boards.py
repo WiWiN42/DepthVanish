@@ -122,3 +122,88 @@ def element_mean(board: np.ndarray, period: int, kind_gap: int, orient: str) -> 
         ye = np.arange(h) % period
         area = ex[None, :] & (ye < (period - kind_gap))[:, None]
     return float(board[area].mean())
+
+
+# ----------------------------------------------------------------------------- textured elements
+# The first probe step used FLAT elements (a uniform dark block between bright gaps). Stereo matching
+# needs features to match, and a flat block has none, so the elements below carry a texture. The
+# SAME texture is repeated in every element (that repetition is what makes the match ambiguous).
+TEX_LO, TEX_HI = 0.05, 0.55       # element texture tone range (gaps stay at GAP_TONE)
+
+
+def _element_texture(h: int, w: int, cell: int, seed: int) -> np.ndarray:
+    """Block noise of shape (h, w): uniform tones in [TEX_LO, TEX_HI], blocks of `cell` pixels."""
+    rng = np.random.default_rng(seed)
+    gh, gw = -(-h // cell), -(-w // cell)
+    g = rng.uniform(TEX_LO, TEX_HI, size=(gh, gw)).astype(np.float32)
+    return np.kron(g, np.ones((cell, cell), dtype=np.float32))[:h, :w]
+
+
+def tex_cell(period: int, kind: str, tex: str) -> int:
+    """`lo`: the texture scales with the period (4 cells across an element); `fx`: fixed 2-pixel
+    cells whatever the period."""
+    if tex == "lo":
+        return max(1, (period - gap_width(period, kind)) // 4)
+    if tex == "fx":
+        return 2
+    raise ValueError(tex)
+
+
+def textured_board(period: int, kind: str = "thin", orient: str = "v", tex: str = "lo",
+                   seed: int = 0, gap_tone: float = GAP_TONE) -> np.ndarray:
+    """Interval board whose elements carry a repeated texture instead of a flat tone."""
+    h, w = BOARD_HW
+    g = gap_width(period, kind)
+    ew = period - g
+    xe = np.arange(w) % period
+    in_x = xe < ew
+    cell = tex_cell(period, kind, tex)
+    if orient == "v":
+        t = _element_texture(h, ew, cell, seed + period)            # varies along y, same in each stripe
+        vals = t[:, np.minimum(xe, ew - 1)]
+        mask = np.broadcast_to(in_x[None, :], (h, w))
+    elif orient == "g":
+        eh = ew
+        t = _element_texture(eh, ew, cell, seed + period)
+        ye = np.arange(h) % period
+        in_y = ye < eh
+        vals = t[np.minimum(ye, eh - 1)][:, np.minimum(xe, ew - 1)]
+        mask = in_y[:, None] & in_x[None, :]
+    else:
+        raise ValueError(orient)
+    out = np.where(mask, vals, gap_tone).astype(np.float32)
+    return out
+
+
+def textured_name(period, kind, orient, tex):
+    return f"T_P{period}_{kind}_{orient}_{tex}"
+
+
+# ----------------------------------------------------------------------------- limited repeats
+GREY_FILL = 0.5
+
+
+def repeat_board(period: int, n_rep, kind: str = "thin", orient: str = "v", textured: bool = False,
+                 tex: str = "lo", seed: int = 0):
+    """A board with only `n_rep` periods of the interval structure (centred), the rest of the board
+    filled with uniform grey; n_rep=None keeps the full board. Returns (board, active) where
+    `active` is a {0,1} board marking where the structure is, so the metric can be taken over the
+    structured part only. orient 'v' limits the repeats along x (full height); 'g' along x and y."""
+    h, w = BOARD_HW
+    full = (textured_board(period, kind, orient, tex, seed) if textured
+            else single_board(period, kind, orient))
+    if n_rep is None:
+        return full, np.ones((h, w), dtype=np.float32)
+    wx = min(w, n_rep * period)
+    wy = min(h, n_rep * period) if orient == "g" else h
+    x0, y0 = (w - wx) // 2, (h - wy) // 2
+    out = np.full((h, w), GREY_FILL, dtype=np.float32)
+    act = np.zeros((h, w), dtype=np.float32)
+    out[y0:y0 + wy, x0:x0 + wx] = full[:wy, :wx]      # pattern phase restarts at the left edge
+    act[y0:y0 + wy, x0:x0 + wx] = 1.0
+    return out, act
+
+
+def repeat_name(period, n_rep, kind, orient, textured, tex):
+    el = f"tex-{tex}" if textured else "flat"
+    return f"R_P{period}_n{n_rep if n_rep is not None else 'all'}_{kind}_{orient}_{el}"

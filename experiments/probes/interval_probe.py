@@ -102,6 +102,16 @@ def build_boards(args):
                     n = IB.single_name(p, k, o)
                     out[n] = dict(board=IB.single_board(p, k, o), period=p, family="single",
                                   kind=k, orient=o, variant="", p2=0)
+    if args.family == "textured":
+        # elements carry a repeated texture (interval_boards.textured_board); `lo` = texture scales
+        # with the period, `fx` = fixed fine texture
+        for p in periods:
+            for k in kinds:
+                for o in orients:
+                    for tx in [x for x in args.textures.split(",") if x.strip()]:
+                        n = IB.textured_name(p, k, o, tx)
+                        out[n] = dict(board=IB.textured_board(p, k, o, tx), period=p,
+                                      family="textured", kind=k, orient=o, variant=tx, p2=0)
     if args.family in ("nested", "both"):
         for pair in [x for x in args.nested_pairs.split(",") if x.strip()]:
             p1, p2 = (int(v) for v in pair.split(":"))
@@ -197,10 +207,11 @@ def main():
     ap.add_argument("--set", nargs="+", default=[], metavar="KEY=VALUE")
     ap.add_argument("--name", default=None)
     ap.add_argument("--outdir", default=str(ROOT / "results/temporal/interval_probe"))
-    ap.add_argument("--family", default="single", choices=["single", "nested", "both"])
+    ap.add_argument("--family", default="single", choices=["single", "nested", "both", "textured"])
     ap.add_argument("--periods", default="9,12,18,24,36,60")
     ap.add_argument("--kinds", default="thin,wide")
     ap.add_argument("--orients", default="v,g")
+    ap.add_argument("--textures", default="lo,fx", help="textured family: lo (scales with period), fx (fixed fine)")
     ap.add_argument("--nested-pairs", default="36:18,36:12,60:18,36:9")
     ap.add_argument("--variants", default="raw,mp")
     ap.add_argument("--only", default="", help="comma list of board names to keep")
@@ -308,13 +319,16 @@ def main():
             f.write(",".join(f"{r[c]:.4f}" if isinstance(r[c], float) else str(r[c]) for c in cols) + "\n")
 
     def dump(path, recs):
+        # csv.writer, not ",".join: the bin labels look like "[8,12)" and contain a comma, which
+        # shifted every column of the first run's summary_by_*.csv (read back by hand then).
         if not recs:
             return
         keys = list(recs[0])
-        with open(path, "w") as f:
-            f.write(",".join(keys) + "\n")
+        with open(path, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(keys)
             for r in recs:
-                f.write(",".join(f"{r[k]:.4f}" if isinstance(r[k], float) else str(r[k]) for k in keys) + "\n")
+                w.writerow([f"{r[k]:.4f}" if isinstance(r[k], float) else r[k] for k in keys])
 
     sets = summarize_sets(rows, list(boards), psfs)
     by_p = summarize_bins(rows, list(boards), psfs, "p_img", P_BINS)
@@ -366,7 +380,7 @@ def main():
             a.axis("off")
         fig.tight_layout(); fig.savefig(out / "boards.png", dpi=110); plt.close(fig)
 
-        singles = [b for b in names if boards[b]["family"] == "single"]
+        singles = [b for b in names if boards[b]["family"] in ("single", "textured")]
         combos = sorted({(boards[b]["kind"], boards[b]["orient"]) for b in singles})
         if combos:
             fig, ax = plt.subplots(1, len(combos), figsize=(4.4 * len(combos), 3.4), squeeze=False)
@@ -377,7 +391,7 @@ def main():
                     pts = sorted((r["p_img"], r["suppression"]) for r in rows
                                  if r["board"] == b and r["psf"] == psfs[0])
                     a.plot([p[0] for p in pts], [p[1] for p in pts], lw=1.2,
-                           label=f"P={boards[b]['period']}")
+                           label=f"P={boards[b]['period']} {boards[b]['variant']}".strip())
                 a.axhline(COVERAGE_THRESHOLD, ls="--", c="grey", lw=1)
                 a.set_xscale("log"); a.set_xlim(4, 150); a.set_ylim(-0.2, 1.0)
                 a.set_title(f"{k}, {o}", fontsize=9)
