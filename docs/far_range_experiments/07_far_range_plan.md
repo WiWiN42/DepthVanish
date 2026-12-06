@@ -17,6 +17,14 @@ each experiment when it is chosen and before it runs.
 > design of the parameterization of stage 3; the training-time forward remains a small side check, and the
 > DepthVanish single-frame baseline comes after the method is roughly settled.
 
+> **Update (Dec 6, evening): carrier ablation is next.** The naive interval tests (single, nested, textured
+> elements, fixed-frame period/repeat/footprint scan; see the results sections of
+> `experiments/probes/interval_probe.SETUP.md` and `interval_scan.SETUP.md`) found no mid- or far-range
+> effect from any hand-built interval structure; their near-range effect rises with the area covered by
+> structure, not with period, repeat count or element texture. The trained boards carry something the naive
+> ones do not, so they are taken apart in `experiments/probes/carrier_ablations.SETUP.md` (zones, row/column
+> profiles, thin lines, tones, repeat structure, footprint).
+
 ## Principle of the order
 
 The goal is the effect at the far end under physical conditions. Each stage is placed by *which
