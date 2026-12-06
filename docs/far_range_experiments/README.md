@@ -21,6 +21,18 @@ answers A and B together (train on far / near / all frames, evaluate on every di
 cheap diagnostics of group 2 and the offline analyses are **triggered by its outcome** (the branch
 table in 05 §5) instead of being run first. The groups below are the catalogue the branches draw from.
 
+## Current plan (Dec 6): read this first
+
+After Batch 2 the work was reframed into two parts (the ceiling the setup allows, and reaching it with a
+physically clear texture) and re-ordered in stages. The reasoning is in
+[`06_reframing_and_progress.md`](06_reframing_and_progress.md) and the ordered plan with each
+experiment's specification in [`07_far_range_plan.md`](07_far_range_plan.md). In short: stage 0 makes
+the measurement trustworthy (resolution chain audit, faithful-render re-evaluation, render only the
+needed frames); stage 1 finds the mechanism and the carrier (per-pixel disparity, per-frame geometry,
+carrier ablation); stage 2 maps the ceiling against the setup by re-tiling at fixed print size; stage 3
+optimizes the texture under a clarity constraint; stage 4 closes with mid/near, generalization and
+physical readouts. Groups 01–05 below remain the catalogue and the record of Batch 2.
+
 ## Groups, in order of importance
 
 | # | File | Why it ranks here | Training needed | Depends on |

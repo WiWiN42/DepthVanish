@@ -11,6 +11,12 @@ the reference the next experiments are designed against.
 [`bandwidth_cap_design.md`](bandwidth_cap_design.md) is the antecedent and is left as the record of
 the reasoning at the time; its status line now points here.
 
+> **Update (Dec 6):** Batch 2 tested part of §6–§7 and the direction was refined into two parts (the
+> ceiling set by the setup; reaching it under a physical clarity constraint). See
+> [`far_range_experiments/06_reframing_and_progress.md`](far_range_experiments/06_reframing_and_progress.md)
+> and [`far_range_experiments/07_far_range_plan.md`](far_range_experiments/07_far_range_plan.md); where
+> they differ from this note they are current.
+
 **Status.** Direction agreed; nothing in §5–§7 has been tested. §2 is measured (one scene, one
 trajectory, DeepPruner, small numbers of runs, stated per item). §5 is inference about how typical
 stereo networks respond, and is labelled as such.

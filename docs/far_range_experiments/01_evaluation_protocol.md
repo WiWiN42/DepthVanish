@@ -20,7 +20,7 @@ contaminate the results.
 - `metrics.csv` is written every checkpoint (30 per 300-round run), so the whole trajectory of
   coverage exists for the nine Batch 1 runs.
 
-> **Decided (Dec 5):** far = `u_px` < 24 (frames 270–285, 16 frames); mid 24–46 (286–300, 15);
+> **Decided (Dec 4):** far = `u_px` < 24 (frames 270–285, 16 frames); mid 24–46 (286–300, 15);
 > near ≥ 46 (301–306, 6); both far definitions below are still reported. Hold-out: the blocks
 > **277–280** (far) and **291–294** (mid), the same in every run (two blocks, not three as drafted
 > in E2: the near set has only 6 frames). Initial, empirical values, to be revised only by an
