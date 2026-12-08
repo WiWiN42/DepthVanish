@@ -1,6 +1,6 @@
 # 实验一：冻结样本的成像配对审计
 
-范围：Scene 18 / clone、目标 5、参考帧 296、DeepPruner。只读历史记录、离线浮点观测与合成标定图；不调用贴片部署、训练或模型反馈。标定图不是 VKITTI 观测。本探针不生成真实场景的 B 或 O/U/T 模型预测。
+范围：Scene 18 / clone、目标 5、参考帧 296、DeepPruner。original 阶段只对不加贴片的原始双目图生成 O 对照；其余阶段读取历史记录、离线浮点观测或合成标定图。不调用贴片部署或训练，不生成 B、U/T 预测。标定图不是 VKITTI 观测。
 
 ## 在看正式结果前固定
 
@@ -18,6 +18,14 @@
 python experiments/probes/sampling_audit.py calibrate
 python experiments/probes/sampling_audit.py archive
 ```
+
+在有 VKITTI 2 数据和 DeepPruner 环境的服务器上采集原图对照：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python experiments/probes/sampling_audit.py original
+```
+
+数据根目录沿用[现有配置](../../src/config/temporal/deeppruner.py)，权重取本仓库的 DeepPruner-best-kitti。每帧对同一对 RGB 连续推理三次，不按板复制，不保存 RGB 副本。输出 270、290、306 三份压缩 npz：O 为三次原生分辨率的浮点视差，gt 为由左图原始深度换算的视差（未拟合贴片平面）；original.csv 给出全图有效真值上的平均绝对误差、偏差及逐像素三次预测极差的 95 分位，单位均为像素。这是输入/模型基准，不是贴片区域的响应，不足以确定正式噪声界。original 输出不能单独作为 smoke 的 --pairs 输入。
 
 有独立保存的成对输入时，先 smoke 后 full。以下路径是输入格式示例，不是仓库预装数据：
 

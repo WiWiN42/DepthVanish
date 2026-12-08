@@ -21,7 +21,13 @@ answers A and B together (train on far / near / all frames, evaluate on every di
 cheap diagnostics of group 2 and the offline analyses are **triggered by its outcome** (the branch
 table in 05 §5) instead of being run first. The groups below are the catalogue the branches draw from.
 
-## Current plan (Dec 6): read this first
+## Handoff (Dec 7): read this first
+
+[`08_project_roadmap.md`](08_project_roadmap.md) is the state-of-the-work note for a new reader: goal and the
+user's decisions, working agreements, what was done and where the results are, the evidence ledger
+(established / likely / unlikely / unknown), retractions, tools, and the recommended next steps.
+
+## Current plan (Dec 6)
 
 After Batch 2 the work was reframed into two parts (the ceiling the setup allows, and reaching it with a
 physically clear texture) and re-ordered in stages. The reasoning is in

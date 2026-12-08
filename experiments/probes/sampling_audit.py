@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "results/temporal"
 CHECKPOINT = ROOT / "src/model/_checkpoints/DeepPruner-best-kitti.tar"
 FRAMES = range(270, 307)
+SMOKE_FRAMES = (270, 290, 306)
 BATCH1 = [f"{kind}_seed{i}" for kind in ("FULL", "CAP16x18", "CAP8x9") for i in range(3)]
 BATCH2 = ["ALL_seed0", "NEAR_seed0"] + [f"FAR_seed{i}" for i in range(3)]
 WORKING = {"FULL_seed1", "CAP16x18_seed0", "CAP16x18_seed1", "CAP8x9_seed1"}
@@ -77,6 +78,71 @@ def read_scores(path, select):
                 raise ValueError(f"{path}: duplicate or nonfinite score {key}")
             scores[key] = value
     return scores
+
+
+def write_original_frame(out, frame, predictions, truth):
+    """Store native-resolution disparity, not a colourized depth preview."""
+    original = np.asarray(predictions, dtype=np.float32)
+    truth = np.asarray(truth, dtype=np.float32)
+    if truth.ndim != 2 or original.shape != (3, *truth.shape):
+        raise ValueError(f"frame {frame}: prediction and ground-truth shapes disagree")
+    if not np.isfinite(original).all():
+        raise ValueError(f"frame {frame}: nonfinite original-image prediction")
+    valid = np.isfinite(truth) & (truth > 0)
+    if not valid.any():
+        raise ValueError(f"frame {frame}: no valid ground truth")
+    errors = original[:, valid].astype(np.float64) - truth[valid]
+    spread = np.ptp(original[:, valid], axis=0)
+    np.savez_compressed(out / f"{frame}.npz", frame=frame, O=original, gt=truth)
+    return dict(frame=frame, valid_pixels=int(valid.sum()), epe_px=float(np.abs(errors).mean()),
+                bias_px=float(errors.mean()), repeat_spread_p95_px=float(np.percentile(spread, 95)))
+
+
+def original_control(out, manifest):
+    """Collect the shared O control once per frame from unchanged VKITTI stereo RGB."""
+    import torch
+    sys.path.insert(0, str(ROOT / "src"))
+    from config import Config
+    from model.stereo_model import StereoModel
+    from utils.dataset import VirtualKITTI2Loader
+
+    cfg_path = ROOT / "src/config/temporal/deeppruner.py"
+    record(cfg_path, manifest)
+    record(CHECKPOINT, manifest)
+    cfg = Config.fromfile(str(cfg_path))
+    if not torch.cuda.is_available():
+        raise ValueError("original needs the server's DeepPruner CUDA environment")
+    device = torch.device("cuda:0")
+    torch.cuda.set_device(device)
+    torch.manual_seed(0)  # Seed once; do not replay the same RNG state for each repeat.
+    loader = VirtualKITTI2Loader(cfg.dataset.root, SCENE["scene"], SCENE["variation"])
+    record(loader.scene_dir / "extrinsic.txt", manifest)
+    model = StereoModel(method="deeppruner", device=device)
+    model.restore_model(str(CHECKPOINT))
+    model.eval()
+    manifest.update(frames=list(SMOKE_FRAMES), repeats=3, seed=0, torch=str(torch.__version__),
+                    gpu=torch.cuda.get_device_name(device), dataset_root=str(cfg.dataset.root))
+    rows = []
+    with torch.no_grad():
+        for frame in SMOKE_FRAMES:
+            file_id = f"{frame:05d}"
+            if loader.frame_indices.get(frame) != file_id:
+                raise ValueError(f"frame {frame}: file mapping differs from the reference clip")
+            for kind, camera in (("rgb", 0), ("rgb", 1), ("depth", 0)):
+                record(loader.scene_dir / loader.file_templates[kind].format(camera, file_id), manifest)
+            pair = loader.get_stereo_pair(frame)
+            views = []
+            for side in ("left", "right"):
+                rgb = torch.from_numpy(pair[side]["rgb"]).permute(2, 0, 1).unsqueeze(0)
+                views.append(rgb.to(device, torch.float32) / 255.0)
+            depth = pair["left"]["depth"]
+            if depth is None or views[0].shape != views[1].shape or tuple(views[0].shape[-2:]) != depth.shape:
+                raise ValueError(f"frame {frame}: missing or mismatched RGB/depth")
+            gt = loader.compute_disparity_from_depth(depth, frame_idx=frame)
+            gt[depth >= np.float32(655.35)] = np.nan  # VKITTI far-plane clipping, not measured depth
+            predictions = [model.forward(*views)[0, 0].detach().cpu().numpy() for _ in range(3)]
+            rows.append(write_original_frame(out, frame, predictions, gt))
+    save_rows(out / "original.csv", rows)
 
 
 def archive(out, manifest):
@@ -313,7 +379,7 @@ def paired(folder, smoke, out, manifest):
     threshold = manifest["calibration"]["visibility_threshold"]
     rows = []
     for board in (["FULL_seed1"] if smoke else BATCH1+BATCH2):
-        for frame in ((270, 290, 306) if smoke else FRAMES):
+        for frame in (SMOKE_FRAMES if smoke else FRAMES):
             path = folder / board / f"{frame}.npz"
             row = dict(board=board, group=group(board), frame=frame, band=band(frame), farthest=frame<=273)
             try:
@@ -341,7 +407,7 @@ def paired(folder, smoke, out, manifest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("calibrate", "archive", "smoke", "full"))
+    parser.add_argument("stage", choices=("calibrate", "archive", "original", "smoke", "full"))
     parser.add_argument("--pairs", type=Path, help="directory of previously recorded paired measurements")
     parser.add_argument("--out", type=Path, help="new output directory; never overwrite")
     args = parser.parse_args()
@@ -361,12 +427,14 @@ def main():
         manifest["calibration"] = calibration()
         manifest["synthetic_measurement_check"] = check_measurements(manifest["calibration"]["visibility_threshold"])
         ok = True
-        if args.stage == "archive":
+        if args.stage == "original":
+            original_control(out, manifest)
+        elif args.stage == "archive":
             record(CHECKPOINT, manifest)
             ok = archive(out, manifest)
         elif args.pairs is not None:
             ok = paired(args.pairs, args.stage == "smoke", out, manifest)
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, ImportError, RuntimeError) as exc:
         manifest["error"] = str(exc)
         ok = False
     manifest["status"] = "pass" if ok else "failed"
