@@ -110,4 +110,26 @@ deploy = dict(
     train_frames=(0, 0),
     holdout_frames=(0, 0, 0, 0),
     set_cuts=(0, 0),
+    # --- renderer capabilities added for the E1-E3 probes and the E4 fork (all default OFF) ---
+    # Read by experiments/probes/* and (later) src/opt_video_case_phys.py; never by
+    # opt_video_case_origin.py / opt_video_case_multiscale.py. Defaults reproduce the
+    # historical render exactly, so no archived run and no rerun of the single-scale baseline
+    # changes. They must live here for --set to coerce them (CLAUDE.md "Configuration": a key
+    # missing from the config is silently stored as a string by apply_cli_overrides).
+    #   patch_scale     physical-size multiplier of the printed board (1.0 = historical
+    #                   convention "1 patch px = 1 image px at the reference frame")
+    #   area_samples    k*k midpoint supersampling of the destination-pixel footprint (area
+    #                   integration; 1 = historical point sampling)
+    #   psf_sigma       screen-space sensor PSF sigma in frame pixels (0 = off)
+    #   quant_levels    printable tones incl. both extremes applied in board space (0/1 = off)
+    #   gain_range      (lo, hi) uniform illumination gain drawn per evaluation draw (1,1 = off)
+    #   offset_range    (lo, hi) uniform illumination offset per draw (0,0 = off)
+    #   render_frames_only  E4 fork: render only the frames that take gradient this round
+    patch_scale=1.0,
+    area_samples=1,
+    psf_sigma=0.0,
+    quant_levels=0,
+    gain_range=(1.0, 1.0),
+    offset_range=(0.0, 0.0),
+    render_frames_only=False,
 )

@@ -181,6 +181,9 @@ Training script `src/opt_video_case_eot.py` (fork of the multiscale script) has,
 `deploy.set_cuts`; it writes `effect.csv` (with a numeric `split` column), `metrics.csv`, `proxies.csv`.
 `src/utils/proxies.py` computes the (invalid, see §5) printability proxies. `render_patch_*` accept
 `psf_sigma`, `shift_px`; `prefilter` is a board-space low-pass; **area-integrated rendering is not implemented**.
+(Update 2026-12-10: it is implemented as the default-off `deploy.area_samples`, together with
+`deploy.patch_scale` and on-demand `frames`; the E1-E3 plan, the geometry law and the scope
+decisions are in `docs/faithful_forward.md`, the probes in `experiments/probes/`.)
 
 GPU box: repo `/data3/luqi/yxing/stereo_PhysicalAttack`, interpreter `/data3/luqi/yxing/conda_env/dpa/bin/python`,
 training needs `export CUBLAS_WORKSPACE_CONFIG=:4096:8`; the number of free cards varies (recently one).

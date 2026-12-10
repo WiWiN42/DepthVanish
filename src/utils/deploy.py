@@ -36,6 +36,8 @@ class DeploymentInfo:
     ref_frame_idx: int                    # frame index where 3D corners were computed
     start_idx: int                        # first visible frame index
     end_idx: int                          # last visible frame index
+    patch_scale: float = 1.0              # physical-size multiplier used by prepare_deployment
+                                          # (1.0 = the historical reference-frame convention)
 
 
 class DigitalDeploy():
@@ -890,7 +892,8 @@ class StereoPatchDeployer:
                           patch_corners_3d: np.ndarray,
                           prefilter: float = 0.0,
                           psf_sigma: float = 0.0,
-                          shift_px: Tuple[float, float] = (0.0, 0.0)) -> Tuple[torch.Tensor, np.ndarray]:
+                          shift_px: Tuple[float, float] = (0.0, 0.0),
+                          area_samples: int = 1) -> Tuple[torch.Tensor, np.ndarray]:
         """Render patch with occlusion handling using pure PyTorch operations.
 
         This is a torch-compatible version of render_patch that preserves computational graphs for gradient-based optimization.
@@ -912,6 +915,16 @@ class StereoPatchDeployer:
                 pose uncertainty of a real deployment: the sampling phase of every texel moves
                 while the geometry is otherwise unchanged. Keep it within the 2 px canvas margin
                 (the training sampler uses <= 0.5 px) -- the crop box is not recomputed.
+            area_samples: midpoint supersampling factor k of the DESTINATION pixel footprint
+                (area integration). 1 (default) is the historical single point sample and is
+                bit-identical; k>1 renders the patch as the mean of k*k bilinear samples spread
+                inside each output pixel, i.e. the pixel integral a real sensor performs rather
+                than one point sample of the board. This is the forward-model fix for the
+                sub-resolution (aliasing) content the optimizer was previously allowed to use at
+                10-15 m (docs/faithful_forward.md). Partial coverage at patch borders is kept as
+                a fractional alpha instead of a binary mask, so the deploy mask erodes smoothly.
+                Cost is k*k grid_sample calls on the CROP canvas only (a few hundred px wide),
+                so k=4 is cheap relative to the victim forward pass.
         
         Returns:
             Tuple of:
@@ -1073,6 +1086,46 @@ class StereoPatchDeployer:
             padding_mode='zeros',
             align_corners=True
         ).squeeze(0)  # (3, H_crop, W_crop)
+        coverage = valid_patch_pixels.float()   # alpha before occlusion; 1 unless area-sampled
+
+        # ===== STEP 3b: area-integrated (supersampled) sampling =====
+        # The destination pixel is not a point: a real sensor integrates the scene radiance over
+        # its footprint. A single bilinear sample instead keeps whatever aliased high-frequency
+        # content happens to land on that point, which at 10-15 m is content that cannot be
+        # printed (docs/faithful_forward.md, and the carrier/mechanism probes). Midpoint
+        # quadrature over k*k sub-positions replaces it by the pixel average. The block is
+        # skipped entirely at k=1, so the historical render is bit-identical (E3 test S1).
+        if area_samples is not None and int(area_samples) > 1:
+            k_area = int(area_samples)
+            offs = (torch.arange(k_area, dtype=torch.float64, device=device) + 0.5) / k_area - 0.5
+            warp_sum = torch.zeros_like(warped_patch)
+            cov = torch.zeros((patch_height, patch_width), dtype=torch.float64, device=device)
+            for off_y in offs:
+                for off_x in offs:
+                    x_s = x_full + off_x
+                    y_s = y_full + off_y
+                    ones_s = torch.ones_like(x_s)
+                    coords_s = torch.stack([x_s, y_s, ones_s], dim=-1)
+                    patch_s = torch.matmul(coords_s, H_inv.T)
+                    z_s = patch_s[..., 2] + 1e-8
+                    u_s = patch_s[..., 0] / z_s
+                    v_s = patch_s[..., 1] / z_s
+                    ok_s = (u_s >= 0) & (u_s < patch_w) & (v_s >= 0) & (v_s < patch_h)
+                    gx_s = 2.0 * u_s / (patch_w - 1) - 1.0
+                    gy_s = 2.0 * v_s / (patch_h - 1) - 1.0
+                    gx_s = torch.where(ok_s, gx_s, torch.full_like(gx_s, 2.0))
+                    gy_s = torch.where(ok_s, gy_s, torch.full_like(gy_s, 2.0))
+                    grid_s = torch.stack([gx_s, gy_s], dim=-1).unsqueeze(0).to(dtype)
+                    sample_s = torch.nn.functional.grid_sample(
+                        patch_img.unsqueeze(0), grid_s, mode='bilinear',
+                        padding_mode='zeros', align_corners=True).squeeze(0)
+                    valid_s = ok_s.to(warped_patch.dtype).unsqueeze(0)
+                    warp_sum = warp_sum + sample_s * valid_s
+                    cov = cov + ok_s.double() / float(k_area * k_area)
+            warped_patch = warp_sum / torch.clamp(
+                cov, min=1e-9).to(warped_patch.dtype).unsqueeze(0)
+            coverage = cov.to(warped_patch.dtype)
+            valid_patch_pixels = coverage > 0
 
         # Sensor PSF: integrate over the pixel footprint in SCREEN space, after warping. This is
         # the fixed camera blur that acts at every scale (prefilter above only touches heavy
@@ -1134,7 +1187,9 @@ class StereoPatchDeployer:
         occlusion_weight = occlusion_weight * valid_depth.float()
         
         # Combine patch-interior mask with occlusion
-        visibility_mask = valid_patch_pixels.float() * occlusion_weight  # (H_crop, W_crop)
+        # coverage == valid_patch_pixels.float() unless area-sampled, where a border pixel can
+        # be partially covered; using it here keeps the alpha physically correct.
+        visibility_mask = coverage * occlusion_weight  # (H_crop, W_crop)
         
         # ===== STEP 8: Alpha blending =====
         # Alpha = visibility_mask (patch-interior × occlusion), differentiable w.r.t. depth
@@ -1236,7 +1291,8 @@ class StereoPatchDeployer:
     def prepare_deployment(self,
                           config: Config,
                           patch_size: Tuple[int, int],
-                          surface_mask: np.ndarray) -> DeploymentInfo:
+                          surface_mask: np.ndarray,
+                          patch_scale: float = 1.0) -> DeploymentInfo:
         """Prepare all geometric and tracking data for patch deployment (Steps 1-4).
         
         Computes 3D surface fitting, patch placement, homographies, and optical flow tracking without performing actual rendering. The returned DeploymentInfo can be passed to render_patch_stereo() for rendering.
@@ -1245,6 +1301,13 @@ class StereoPatchDeployer:
             config: Deployment configuration
             patch_size: Tuple of (height, width) for the patch size in pixels
             surface_mask: Binary mask of surface for left view in numpy with shape (h, w) (uint8 {0,1})
+            patch_scale: physical-size multiplier of the printed board. 1.0 (default) keeps the
+                historical convention "one patch pixel = one image pixel at the reference
+                frame's centroid depth", i.e. reproduces every archived run. 2.0 makes the
+                board twice as large in metres (and twice as wide in the image at the reference
+                frame); the E2 geometry probe uses it to change the physical period w while
+                keeping the board texture in board pixels. Tracking (which frames a surface is
+                visible in) does not depend on it; the corners and homographies do.
             
         Returns:
             DeploymentInfo containing all precomputed data needed for rendering
@@ -1297,6 +1360,12 @@ class StereoPatchDeployer:
         # Physical half-extents in meters at centroid depth
         half_width_3d = (patch_w / 2.0 / fx) * centroid_depth
         half_height_3d = (patch_h / 2.0 / fy) * centroid_depth
+
+        # Physical-size multiplier (default 1.0 = historical behaviour). Scaling the extents
+        # scales the real-world board about the fitted plane's centroid; the texture stays in
+        # board pixels, so one board pixel covers patch_scale times more millimetres.
+        half_width_3d *= float(patch_scale)
+        half_height_3d *= float(patch_scale)
         
         # Lay out a rectangle centered on the centroid in the plane's UV basis,
         # then project each corner onto the fitted plane for exact coplanarity.
@@ -1435,6 +1504,7 @@ class StereoPatchDeployer:
             ref_frame_idx=config.start_frame_idx,
             start_idx=start_idx,
             end_idx=end_idx,
+            patch_scale=float(patch_scale),
         )
 
     def render_patch_stereo(self,
@@ -1442,7 +1512,8 @@ class StereoPatchDeployer:
                            patch_img: torch.Tensor,
                            prefilter: float = 0.0,
                            psf_sigma: float = 0.0,
-                           eot=None) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
+                           eot=None,
+                           frames: Optional[List[int]] = None) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
         """Render given patch into all stereo frames using precomputed deployment info.
 
         This is the actual rendering step, separated from prepare_deployment() so that the same deployment geometry can be reused with different patch images (e.g., during gradient-based optimization).
@@ -1454,6 +1525,12 @@ class StereoPatchDeployer:
                 sensor-PSF sigma per view and a sub-pixel shift per view (see EOTSampler for why
                 the vertical shift is shared), overriding `psf_sigma`. None (default) renders
                 exactly as before.
+            frames: optional list of frame indices to render. None (default) renders every clip
+                frame exactly as before and is the only behaviour the historical callers use.
+                When a list is given, only those frames are decoded/rendered and the returned
+                lists keep None in every other slot (callers that need a frame must check it).
+                This is E3 item 0c: a far-only training round needs 12 of 339 frames, and the
+                fixed cost of rendering the rest (about 40 s/round) is pure waste.
             
         Returns:
             results_left: list of torch.Tensor (3, H, W) float32 [0, 1] RGB frames
@@ -1464,7 +1541,9 @@ class StereoPatchDeployer:
         info = deployment_info
         
         # ===== Render patch in all frames for both views =====
-        print(f"\n[render] Rendering patch into left and right views for {self.n_frames} frames")
+        frame_ids = (list(range(self.n_frames)) if frames is None
+                     else sorted({int(f) for f in frames}))
+        print(f"\n[render] Rendering patch into left and right views for {len(frame_ids)} frames")
         
         results_left = [None] * self.n_frames
         results_right = [None] * self.n_frames
@@ -1483,7 +1562,7 @@ class StereoPatchDeployer:
         corners_left_homo = np.hstack([info.patch_corners_3d_left, ones_col])   # (4, 4)
         corners_right_homo = np.hstack([info.patch_corners_3d_right, ones_col])  # (4, 4)
         
-        for i in range(self.n_frames):
+        for i in frame_ids:
             stereo_frame = self.dataloader.get_stereo_pair(frame_idx=i)
             
             # permute stereo frames to facilitate downstream processing
