@@ -15,6 +15,8 @@ https://arxiv.org/pdf/2112.06116.pdf
 
 import os, sys
 import torch, torchvision
+
+from .device_utils import resolve_device
 # Use this file's own directory rather than the process's cwd, so this resolves regardless of
 # where the script was invoked from. Also fixes a pre-existing case mismatch: the on-disk
 # directory is "PSMNet", not "psmnet", so these inserts were previously always pointing at a
@@ -42,7 +44,7 @@ class PSMNetModel(object):
 
         self.max_disparity = 192
         self.num_deform_layers = num_deform_layers
-        self.device = device
+        self.device = resolve_device(device)
 
         # Restore depth prediction network
         self.model = stackhourglass(
@@ -283,6 +285,7 @@ class PSMNetModel(object):
             restore_path : str
                 path to model weights
         '''
-        self.model = torch.nn.DataParallel(self.model, device_ids=[self.device])
-        state_dict = torch.load(restore_path)
+        self.model = torch.nn.DataParallel(self.model, device_ids=[self.device.index])
+        # map_location keeps the checkpoint off the device it was saved from (GPU 0).
+        state_dict = torch.load(restore_path, map_location=self.device)
         self.model.load_state_dict(state_dict['state_dict'])

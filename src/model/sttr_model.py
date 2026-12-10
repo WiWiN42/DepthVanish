@@ -7,6 +7,8 @@
 
 import os, sys
 import torch, torchvision
+
+from .device_utils import resolve_device
 from argparse import Namespace
 
 # Use this file's own directory rather than the process's cwd -- sttr.py does absolute imports
@@ -31,7 +33,7 @@ class STTRModel(object):
     def __init__(self, device=torch.device('cuda')):
 
         self.max_disparity = 192
-        self.device = device
+        self.device = resolve_device(device)
 
         # Build STTR with default args matching the pretrained KITTI checkpoint
         args = Namespace(

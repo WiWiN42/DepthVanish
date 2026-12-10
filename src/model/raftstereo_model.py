@@ -8,6 +8,8 @@
 
 import os, sys
 import torch, torchvision
+
+from .device_utils import resolve_device
 from argparse import Namespace
 # Use this file's own directory rather than the process's cwd -- raft_stereo.py does absolute
 # imports like `from core.update import ...` that require RAFT-Stereo's own subdirectories on
@@ -34,7 +36,7 @@ class RaftStereoModel(object):
     def __init__(self, device=torch.device('cuda')):
 
         self.max_disparity = 192
-        self.device = device
+        self.device = resolve_device(device)
 
         # create & load the depth estimation model
         self.model_para = Namespace(
@@ -55,7 +57,8 @@ class RaftStereoModel(object):
             n_gru_layers=3
         )
 
-        self.model = torch.nn.DataParallel(RAFTStereo(self.model_para), device_ids=[self.device])
+        self.model = torch.nn.DataParallel(RAFTStereo(self.model_para),
+                                           device_ids=[self.device.index])
 
         # Move to device
         self.to(self.device)
@@ -310,5 +313,6 @@ class RaftStereoModel(object):
                 path to model weights
         '''
 
-        checkpoint = torch.load(restore_path)
+        # map_location keeps the checkpoint off the device it was saved from (GPU 0).
+        checkpoint = torch.load(restore_path, map_location=self.device)
         self.model.load_state_dict(checkpoint, strict=True)

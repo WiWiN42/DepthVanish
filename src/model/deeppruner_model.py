@@ -15,6 +15,8 @@ https://arxiv.org/pdf/2112.06116.pdf
 
 import os, sys
 import torch, torchvision
+
+from .device_utils import resolve_device
 # Use this file's own directory rather than the process's cwd -- deeppruner.py does absolute
 # imports like `from models.submodules3d import ...` that require DeepPruner's own
 # subdirectories on sys.path, regardless of where this script was invoked from.
@@ -44,7 +46,7 @@ class DeepPrunerModel(object):
 
         self.method = method
         self.num_deform_layers = num_deform_layers
-        self.device = device
+        self.device = resolve_device(device)
 
         # Restore depth prediction network
         self.model = DeepPruner(
@@ -273,6 +275,9 @@ class DeepPrunerModel(object):
             restore_path : str
                 path to model weights
         '''
-        self.model = torch.nn.DataParallel(self.model, device_ids=[self.device])
-        state_dict = torch.load(restore_path, weights_only=True)
+        self.model = torch.nn.DataParallel(self.model, device_ids=[self.device.index])
+        # map_location keeps the checkpoint from being materialised on the device it was
+        # saved from (GPU 0 here), which used to leave a CUDA context on that card.
+        state_dict = torch.load(restore_path, map_location=self.device,
+                                weights_only=True)
         self.model.load_state_dict(state_dict['state_dict'], strict=True)

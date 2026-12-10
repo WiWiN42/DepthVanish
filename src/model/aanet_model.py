@@ -8,6 +8,8 @@
 
 import os, sys
 import torch, torchvision
+
+from .device_utils import resolve_device
 # Use this file's own directory rather than the process's cwd -- the vendored aanet repo's
 # internal modules (e.g. nets/aanet.py) do absolute imports like `from nets.feature import
 # ...` that require aanet's own subdirectories on sys.path, regardless of where this script
@@ -36,7 +38,7 @@ class AANetModel(object):
 
         self.max_disparity = 192
         self.variant = variant
-        self.device = device
+        self.device = resolve_device(device)
 
         # Restore depth prediction network
         if self.variant == 'regular':
@@ -356,5 +358,8 @@ class AANetModel(object):
                 path to model weights
         '''
 
+        # The vendored loader does torch.load(map_location='cuda'); resolve_device() in
+        # __init__ has pinned 'cuda' to self.device, so the weights land on the right
+        # card instead of GPU 0 (the vendored repo is git-ignored).
         utils.load_pretrained_net(self.model, restore_path, no_strict=True)
-        self.model = torch.nn.DataParallel(self.model, device_ids=[self.device])
+        self.model = torch.nn.DataParallel(self.model, device_ids=[self.device.index])
