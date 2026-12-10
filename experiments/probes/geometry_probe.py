@@ -240,7 +240,10 @@ def main():
     label0, run_dir0, rnd0, _ = subjects[0]
     anchor = next((r for r in summary if r["subject"] == label0 and r["manip"] == "A"
                    and abs(r["scale"] - 1.0) < 1e-9), None)
-    if anchor is not None and (run_dir0 / "effect.csv").exists():
+    if args.area_samples != 1:
+        check.append("sanity skipped: --area-samples > 1 renders a different forward than the "
+                     "point-sampled effect.csv it would be compared with")
+    elif anchor is not None and (run_dir0 / "effect.csv").exists():
         import csv as _csv
         last_round = max(int(float(x["round"]))
                          for x in _csv.DictReader(open(run_dir0 / "effect.csv")))

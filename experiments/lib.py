@@ -26,6 +26,7 @@ WHAT IS VENDORED FROM structural_probe.py
 """
 
 import argparse
+import csv
 import hashlib
 import json
 import subprocess
@@ -95,11 +96,15 @@ def band_of(u_px: float) -> str:
 
 
 def write_rows(path, cols, rows) -> None:
-    with open(path, "w") as f:
-        f.write(",".join(cols) + "\n")
+    # csv.writer, not a hand-rolled join: board_roster's value column holds "(8, 9)" and an
+    # unquoted comma shifted every later column (the same class of bug interval_probe fixed
+    # in 52050e3).
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(cols)
         for r in rows:
-            f.write(",".join(f"{r[c]:.6g}" if isinstance(r.get(c), float) else str(r.get(c, ""))
-                             for c in cols) + "\n")
+            w.writerow([f"{r[c]:.6g}" if isinstance(r.get(c), float) else str(r.get(c, ""))
+                        for c in cols])
 
 
 def write_manifest(out_dir: Path, payload: dict) -> None:

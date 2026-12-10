@@ -58,6 +58,14 @@ faithful forward", not "analytic design instead of optimization".
 | `render_patch_torch(..., area_samples)` | 1 | midpoint k x k supersampling of each destination pixel's footprint (area integration); partial border coverage becomes fractional alpha | the pixel integral a sensor performs, instead of one bilinear point sample; kills the aliasing crutch |
 | `render_patch_stereo(..., frames)` | None | render only the listed frame indices; other slots stay None | E3 item 0c: far-only rounds need 12 of 339 frames, the rest is ~40 s/round of pure cost |
 
+**Bug found by S2 (2026-12-10).** The first implementation of the area path summed k*k
+samples and then divided by the coverage *fraction* instead of the number of valid samples,
+so the rendered patch was k*k times too bright and clipped to white. `forward_selfcheck` S2a
+(a constant board must render to itself) caught it: 0.3 came back as 1.0, and S2b passed only
+vacuously. Fixed before any conclusion was drawn; every area-based number produced before the
+fix (geometry_probe `--area-samples 4`, physical_eval `area`/`physical_sim`/`physical_strict`,
+board_roster's physical part) is invalid and must be re-run.
+
 `src/utils/physics.py` holds the print/illumination definitions used by the probes and, later, by
 the E4 training fork: tone quantization (`quant_levels`, with an optional straight-through
 gradient), illumination (`gain_range`, `offset_range`), mounting pose (`rotation_matrix`,

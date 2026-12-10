@@ -1122,8 +1122,14 @@ class StereoPatchDeployer:
                     valid_s = ok_s.to(warped_patch.dtype).unsqueeze(0)
                     warp_sum = warp_sum + sample_s * valid_s
                     cov = cov + ok_s.double() / float(k_area * k_area)
-            warped_patch = warp_sum / torch.clamp(
-                cov, min=1e-9).to(warped_patch.dtype).unsqueeze(0)
+            # warp_sum already accumulated k*k samples: the per-pixel estimate is the mean
+            # over the VALID samples, i.e. divide by their count, not by the coverage fraction.
+            # The coverage fraction (cov) is the blend alpha below, so alpha * mean_valid gives
+            # the pixel-footprint average with (1-alpha) background. Dividing by cov alone
+            # multiplied the patch by k*k and clipped it to white (caught by forward_selfcheck
+            # S2a on 2026-12-10; every area-based number before this fix is invalid).
+            valid_count = torch.clamp(cov * float(k_area * k_area), min=1.0)
+            warped_patch = warp_sum / valid_count.to(warped_patch.dtype).unsqueeze(0)
             coverage = cov.to(warped_patch.dtype)
             valid_patch_pixels = coverage > 0
 

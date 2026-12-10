@@ -46,6 +46,7 @@ RUN  (GPU box, from the repository root)
 """
 
 import argparse
+import csv
 import json
 import sys
 import time
@@ -88,6 +89,13 @@ def parse_candidate(spec: str):
     run_dir, rounds = rest.rsplit(":", 1)
     rd = Path(run_dir) if Path(run_dir).is_absolute() else ROOT / run_dir
     return label, rd, [int(x) for x in rounds.split(",") if x.strip()]
+
+
+def value_label(value):
+    """'full' or 'HxW' -- no comma, so the CSV stays parseable without quoting games."""
+    if value is None:
+        return "full"
+    return f"{value[0]}x{value[1]}"
 
 
 def leaf_spec(name: str):
@@ -137,6 +145,7 @@ def main():
 
     # ---------------------------------------------------------------- candidates
     cand_rows, clean_frames, boards = [], [], {}
+    skipped = []
     leaf_names = [x.strip() for x in args.leafs.split(",") if x.strip()]
     for spec in args.candidates:
         label_run, run_dir, rounds = parse_candidate(spec)
@@ -145,6 +154,7 @@ def main():
                 unit = load_unit(run_dir, rnd)
             except Exception as e:
                 print(f"!! {label_run} round {rnd}: {e}")
+                skipped.append(f"{label_run} r{rnd}: {e}")
                 continue
             for leaf_name in leaf_names:
                 kind, value = leaf_spec(leaf_name)
@@ -152,12 +162,14 @@ def main():
                     board, meta = board_for_condition(unit, kind, value)
                 except Exception as e:
                     print(f"!! {label_run} r{rnd} {leaf_name}: {e}")
+                    skipped.append(f"{label_run} r{rnd} {leaf_name}: {e}")
                     continue
                 label = f"{label_run}_r{rnd}_{leaf_name}"
                 clarity = clarity_metrics(meta["unit"], z_ref, z_far=14.5)
                 rows = score_board(scene, info, board, frames, meta, dict(area_samples=1))
                 if len(rows) < 5:
                     print(f"!! {label}: only {len(rows)} frames scored, skipped")
+                    skipped.append(f"{label}: only {len(rows)} frames scored")
                     continue
                 for r in rows:
                     r.update(label=label, run=label_run, round=rnd, leaf=leaf_name)
@@ -168,13 +180,13 @@ def main():
                                               for r in rows if band_of(r["u_px"]) == s["band"]]))
                     cand_rows.append(dict(label=label, run=label_run, round=rnd,
                                           leaf=leaf_name, kind=kind,
-                                          value=(str(value) if value is not None else "full"),
+                                          value=value_label(value),
                                           band=s["band"], n=s["n"],
                                           supp_mean=s["supp_mean"], coverage=s["cover"],
                                           k_mean=s["k_mean"], w_over_B=w_over_B, **clarity))
                 boards[label] = dict(board=board, meta=meta, run=label_run, run_dir=run_dir,
                                      round=rnd, leaf=leaf_name, kind=kind,
-                                     value=(str(value) if value is not None else "full"),
+                                     value=value_label(value),
                                      clarity=clarity)
                 print(f"    {label:36s} far_mean={ [c for c in cand_rows if c['label']==label and c['band']=='far'][0]['supp_mean']:.3f}  "
                       f"struct@far={clarity['struct_px_far']:.2f}px")
@@ -199,7 +211,11 @@ def main():
         for c in cands:
             if len(picks) >= args.select_max or k <= 0:
                 return
-            key = (c["label"], c["round"], c["leaf"])
+            # Dedupe by the board itself, not by the label: a run trained with leaf_size=8x9
+            # has an "full" unit that is already piecewise constant on the 8x9 grid, so its
+            # "full" and "8x9" candidates are the same board. Without this the first selection
+            # spent its slots on exact duplicates (observed 2026-12-10).
+            key = boards[c["label"]]["meta"]["unit_sha256"]
             if key in seen:
                 continue
             seen.add(key)
@@ -254,15 +270,23 @@ def main():
     check = [f"stamp={stamp}", f"git={git_rev()}", f"z_ref={z_ref:.4f}",
              f"frames=[{frames[0]},{frames[-1]}] n={len(frames)}",
              f"candidates={len(far)} passing={len(passing)} selected={len(selected)}"]
+    if skipped:
+        check.append(f"skipped candidates ({len(skipped)}):")
+        check.extend(f"  {s}" for s in skipped)
+    def _last_round(run_dir):
+        return max(int(float(r["round"])) for r in csv.DictReader(open(run_dir / "effect.csv")))
+
+    # Compare against effect.csv only for the checkpoint effect.csv holds (its last round).
+    # The first run compared the r70 board with the r300 file and reported a false FAIL.
     anchor = next((c for c in cand_rows if c["band"] == "far" and c["leaf"] == "full"
-                   and (boards[c["label"]]["run_dir"] / "effect.csv").exists()), None)
+                   and (boards[c["label"]]["run_dir"] / "effect.csv").exists()
+                   and int(c["round"]) == _last_round(boards[c["label"]]["run_dir"])), None)
     if anchor is not None:
-        import csv as _csv
         run_dir = boards[anchor["label"]]["run_dir"]
-        last_round = max(int(float(r["round"])) for r in _csv.DictReader(open(run_dir / "effect.csv")))
+        last_round = _last_round(run_dir)
         hist = {}
         with open(run_dir / "effect.csv") as f:
-            for r in _csv.DictReader(f):
+            for r in csv.DictReader(f):
                 if int(float(r["round"])) == last_round:
                     hist[int(float(r["frame"]))] = float(r["suppression"])
         ours = {r["frame"]: r["suppression"] for r in clean_frames
