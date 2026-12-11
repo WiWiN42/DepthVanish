@@ -101,4 +101,72 @@ CUDA_VISIBLE_DEVICES=<空闲卡> python experiments/probes/scale_frontier.py \
 - 历史 `effect.csv` 只用于 sanity anchor，不作为判据；frontier 的下界参考也不能当成"重训可达值"。
 - 不根据单帧/单 seed 的 1–2 帧差异下结论（采样规则 `docs/reproducibility_calibration.md`）。
 
-## 8. Results（运行后填写；运行前保持为空）
+## 8. Results（运行后填写）
+
+**运行：** 2026-12-11，两次（stamps 15:13:47 / 15:18:46，canonical 后者；两次除 stamp 外完全一致，
+`supp_mean` 最大差 1.3e-5）；git `c6e6520`；结果目录
+`results/temporal/scale_frontier/20261211-151846`；**无 manifest.json**（探针在最后一次 `write_manifest`
+处因重复 `argv` 崩溃，已修复于 `12508a2`；分析产物完整）。
+
+### 8.1 Sanity（C0）——偏差与解释
+
+| subject | archived round | ours(area4) far mean | archived far mean | diff | Pearson | 预注册 PASS |
+|---|---|---|---|---|---|---|
+| EQDP | 200 | 0.2671 | 0.3573 | -0.0902 | 0.799 | no |
+| CAP81 | 300 | 0.3655 | 0.3746 | -0.0091 | 0.983 | yes |
+| FAR1 | 70 | 0.2606 | 0.2726 | -0.0119 | 0.978 | yes |
+| FULL1 | 300 | 0.3163 | 0.3718 | -0.0555 | 0.830 | no |
+
+结论：两个 FAIL 都是 **faithful area integration 对全分辨率板的预期效果**（细结构的部分 far 效果来自
+混叠），不是工具错误：leaf 板（CAP81/FAR1）复现到 1–2%；全分辨率板 EQDP/FULL1 分别掉 25%/15%，
+两次运行一致。后续 sanity anchor 应只用 leaf 板，或按结构分层设容差。
+
+### 8.2 H1-envelope
+
+| subject | envelope far cover@0.3 | full far cover@0.3 | ratio | detail far cover@0.3 | pass |
+|---|---|---|---|---|---|
+| EQDP | 0.312 | 0.562 | 0.556 | 0.000 | no |
+| CAP81 | 0.562 | 0.750 | 0.750 | 0.000 | no |
+| FAR1 | 0.500 | 0.500 | 1.000 | 0.000 | yes |
+| FULL1 | 0.438 | 0.625 | 0.700 | 0.000 | no |
+
+**Aggregate: NOT supported（1/4，需要 3/4）。** 但 detail-only 的 far coverage 全为 0.000；far 效果
+完全在低频成分里。envelope 保留 50–100%，缺口一部分来自 envelope 用 12×13 非整除网格造成的模糊；
+像素对齐的合法 leaf 网格（CAP81 的 8×9，即 4×4 board px）保留 far coverage 0.69 vs full 0.75。
+操作性结论：far 效果由合法 leaf 尺度（4 board px ≈ 15 m 处 1.5 image px）的纹理承担，而不是更粗的低频。
+
+### 8.3 Frontier（far；mean / cover@0.3 / cover@0.5；area4）
+
+| min cell (board px) | r15 | EQDP | CAP81 | FAR1 | FULL1 |
+|---|---|---|---|---|---|
+| 2.00 | 0.75 | +0.23/0.50/0.00 | +0.36/0.75/0.31 | +0.26/0.50/0.00 | +0.29/0.62/0.00 |
+| 2.67 | 0.99 | +0.19/0.31/0.00 | +0.31/0.56/0.06 | +0.23/0.50/0.00 | +0.23/0.44/0.00 |
+| 2.91 | 1.08 | +0.19/0.38/0.00 | +0.30/0.56/0.12 | +0.24/0.50/0.00 | +0.23/0.50/0.00 |
+| 4.00 | 1.49 | +0.18/0.38/0.00 | +0.36/0.69/0.31 | +0.26/0.50/0.00 | +0.22/0.50/0.00 |
+| 5.14 | 1.92 | +0.10/0.06/0.00 | +0.16/0.31/0.00 | +0.18/0.31/0.00 | +0.15/0.31/0.00 |
+| 6.00 | 2.24 | +0.04/0.06/0.00 | +0.23/0.44/0.00 | +0.21/0.38/0.00 | +0.09/0.00/0.00 |
+| 8.00 | 2.98 | +0.05/0.00/0.00 | +0.09/0.12/0.00 | +0.14/0.19/0.00 | +0.02/0.00/0.00 |
+| 9.00 | 3.36 | +0.03/0.00/0.00 | +0.08/0.12/0.00 | +0.11/0.12/0.00 | -0.01/0.00/0.00 |
+
+near：envelope/detail/full 的 near coverage 都是 0.83–1.00（内容无关）；mid：leaf 板 CAP81/FAR1 的
+envelope 可达 0.87/0.67（full 0.87/0.60），全分辨率板 EQDP/FULL1 的 envelope 只有 0.27/0.47（full
+1.00/0.93）——若合法粗板训练后保持 CAP81 式行为，D2 可能不需要。
+
+### 8.4 D1 候选与 C1 标记
+
+| r_min | 合法 cell 的跨 subject 平均 far cover@0.3 | C1 high risk |
+|---|---|---|
+| 1.0 | cell4=0.516, cell3(2.91)=0.484, cell5(5.14)=0.250 | 否 |
+| 1.5 | cell5=0.250, cell6=0.219, cell8=0.078 | **是** |
+| 2.0 | cell6=0.219, cell8=0.078, cell9=0.062 | **是** |
+
+决定性换算：候选 cell4（4.0 board px，r15=1.49）只有在 P0 标定的 `c* <= 4 board px`（约 3.1 cm）时
+可部署；若 `c* >= 5.1 board px`，合法 far frontier 只有约 0.25，C1 高风险。
+
+### 8.5 决策
+
+D1 继续：N=5 leaf (8,9) 与 N=4 leaf (8,9)（min cell 4 board px），coverage-first + `period_k=1` 对
+`period_k=0`，200 轮 far-only 筛选 → 300 轮 curriculum；CAP81 的 area4 数字（far cover 0.75、mean
+0.366、cover@0.5 0.31）作为"合法边界基线"。C1 gate 中的 worst-frame（far band）需要用户决定是否改为
+frames 273–285 或移出 gate：270–272 在 faithful forward 下对所有板都是 0.01–0.11（归档点采样的
+0.2–0.33 是混叠）。详见 `docs/scale_multiplex/01_D0_scale_frontier.md` §7。

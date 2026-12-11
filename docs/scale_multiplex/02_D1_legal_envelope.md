@@ -1,7 +1,8 @@
 # D1 — Legal-envelope decisive retraining (C1 test + far frontier)
 
-**Status.** Planned. Blocked on D0 (cell candidates). The training fork
-`src/opt_video_case_video.py` has not been written yet; the configs below are frozen for it.
+**Status.** Ready to implement. D0 completed (canonical `results/temporal/scale_frontier/20261211-151846`);
+the candidate grids are fixed in §3, and one gate revision is requested in §6. The training fork
+`src/opt_video_case_video.py` has not been written yet.
 
 **Depends on.** D0 (H1-envelope evidence and D1 cell candidates).
 **Blocks.** D2 (only if D1 passes) and D3/D4; a fail sends the project to P2.
@@ -27,15 +28,30 @@ before any representational complexity is added.
 
 ## 3. Arms (200-round screen, then 300-round finalists)
 
-| arm | N | cell / leaf | objective | `period_k` | equalise |
+D0 fixed the cell candidates: the last usable legal frontier point is **4.0 board px**
+(r15 = 1.49 at 15 m; across-subject far cover@0.3 = 0.52; CAP81's native leaf keeps 0.69). In board
+px the deployable condition is `c* <= 4 board px`; the legal grids at that cell size are:
+
+| N | unit (board px) | leaf | actual cells | min cell | r15 | note |
+|---|---|---|---|---|---|---|
+| 5 | 32x36 | (8,9) | 4x4 | 4.0 | 1.49 | CAP81's grid; legal-boundary baseline |
+| 5 | 32x36 | (8,6) | 4x6 | 4.0 | 1.49 | anisotropic variant |
+| 5 | 32x36 | (4,9) | 8x4 | 4.0 | 1.49 | anisotropic variant |
+| 4 | 32x45 | (8,9) | 4x5 | 4.0 | 1.49 | higher one-period bound (0.655) |
+
+Planned arms (screen 200 rounds far-only; finalists 300 rounds with the curriculum):
+
+| arm | N | leaf | objective | `period_k` | equalise |
 |---|---|---|---|---|---|
-| S1 | 4 | D0 candidate c_hi | coverage-first | 1 | off |
-| S2 | 4 | D0 candidate c_hi | coverage-first | 0 | off |
-| S3 | 5 | D0 candidate c_hi | coverage-first | 1 | off |
-| S4 (optional) | 4 | D0 candidate c_mid | coverage-first | 1 | on |
+| S1 | 5 | (8,9) | coverage-first | 1 | off |
+| S2 | 5 | (8,9) | coverage-first | 0 | off |
+| S3 | 4 | (8,9) | coverage-first | 1 | off |
+| S4 | 4 | (8,9) | coverage-first | 0 | off |
 
 The screen uses 200 rounds far-only (~2.5 h/run, 2 GPUs in parallel). The 2-3 best points then run
-300 rounds with the curriculum (far-only -> full trajectory) for the formal result.
+300 rounds with the curriculum (far-only -> full trajectory) for the formal result. The CAP81
+area4 numbers (far cover@0.3 = 0.75, far mean 0.366, cover@0.5 = 0.31) are the legal-boundary
+baseline to match or beat; they are not a new result.
 
 ## 4. Run (to be finalised once the fork and launcher exist)
 
@@ -61,6 +77,12 @@ achieved/bound; structure visualisation (interval formation at cell scale) at ch
 - **Fail:** far coverage@0.3 < 0.3 (no configuration close to half the historical 0.69-0.75) ->
   C1 does not hold at this print/geometry; go to P2 (N, print size, or redefined far target).
   **Do not start multi-scale** — it cannot repair the far band.
+
+**D0-informed gate revision request (needs user approval before the batch).** The pre-registered
+`worst-frame >= 0.2` over the whole far band is unreachable: under the faithful forward the three
+farthest frames 270-272 are 0.01-0.11 for every board (the archived 0.2-0.33 at those frames was
+aliasing-driven). Proposal: define `worst-frame` over frames 273-285 (CAP81 worst = 0.24 there), or
+report it without the gate. The coverage clauses are unchanged.
 
 Additional reported (not gates): mid/near coverage; whether `period_k=1` raises `k_eff` toward 1;
 whether equalisation helps under the coverage-first objective.

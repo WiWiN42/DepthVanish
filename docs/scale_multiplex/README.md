@@ -29,7 +29,7 @@ D0  envelope / frontier pre-analysis        (render-only; no training)
 
 | stage | document | status | gate to the next stage |
 |---|---|---|---|
-| D0 | [`01_D0_scale_frontier.md`](01_D0_scale_frontier.md) | probe implemented, not run | H1-envelope supported (>= 3/4 boards) and D1 cell candidates identified |
+| D0 | [`01_D0_scale_frontier.md`](01_D0_scale_frontier.md) | **completed 2026-12-11** (two reproducible runs; canonical `results/temporal/scale_frontier/20261211-151846`) | H1-envelope **not** supported as written; far effect is low-frequency and lives at the legal leaf scale; D1 candidates fixed (cell 4 board px); C1 high risk if P0 finds `c* >= 5.1 board px` |
 | D1 | [`02_D1_legal_envelope.md`](02_D1_legal_envelope.md) | planned (blocked on D0) | C1 gate: far coverage@0.3 >= 0.5, @0.5 >= 0.1, worst-frame >= 0.2 |
 | D2 | [`03_D2_multiscale_decoupling.md`](03_D2_multiscale_decoupling.md) | planned (only if D1 passes and mid/near is insufficient) | far preserved (>= 0.95 x envelope-only) and mid or worst-frame +0.1 |
 | D3 | [`04_D3_trajectory_objective.md`](04_D3_trajectory_objective.md) | planned | best coverage objective; cross-model numbers reported |
@@ -37,6 +37,31 @@ D0  envelope / frontier pre-analysis        (render-only; no training)
 | P0 | [`06_P0_print_capture_calibration.md`](06_P0_print_capture_calibration.md) | planned (first physical step, after D4) | measured `r_min`/`K`/`c*`; deployable point on the D1 frontier |
 | P1 | [`07_P1_physical_verification.md`](07_P1_physical_verification.md) | planned (after P0) | digital->physical retention per band |
 | P2 | [`08_P2_decision_tree.md`](08_P2_decision_tree.md) | decision document, invoked on a failed gate | recorded decision + follow-up stage |
+
+## D0 outcome (2026-12-11)
+
+Two reproducible runs (max difference 1.3e-5). Key findings, detail in
+[`01_D0_scale_frontier.md` §7](01_D0_scale_frontier.md):
+
+- **detail-only far coverage = 0.000** on all four boards; the far effect is entirely in the
+  low-frequency component. H1-envelope as written is **not supported** (1/4 boards) because the
+  2.7-board-px envelope construction loses 25-44% of the far coverage; the pixel-aligned legal leaf
+  grid (CAP81's native 8x9 = 4x4 board px) keeps coverage 0.69 vs full 0.75. Operative statement:
+  far effect is carried at the **legal leaf scale (4 board px ~ 1.5 image px at 15 m)**.
+- **Sanity deviation explained**: EQDP/FULL1 (full-resolution boards) lose 15-25% far effect under
+  the faithful area4 forward (their archived effect is partly aliasing); CAP81/FAR1 (leaf-capped)
+  reproduce to 1-2%. Two runs agree, so this is the forward model, not tooling noise.
+- **Frontier**: far coverage collapses once cells exceed ~5 board px; `cell4` (4.0 board px,
+  r15=1.49) is the last usable point (across-subject far cover@0.3 = 0.52; CAP81 native 0.69).
+  Legality in board px: candidate deployable only if P0 finds `c* <= 4 board px` (~3.1 cm);
+  `c* >= 5.1 board px` -> legal frontier ~0.25 -> C1 high risk.
+- **near** is content-free (all conditions 0.83-1.00 coverage); **mid** needs fine detail for the
+  full-resolution boards but not for the leaf-trained ones (CAP81/FAR1 envelope mid 0.87/0.67), so
+  D2 may not be needed if the legal coarse board keeps CAP81-like behaviour.
+- **Gate revision request (needs user decision)**: far frames 270-272 are 0.01-0.11 for every board
+  under the faithful forward (their archived 0.2-0.33 was aliasing), so the pre-registered C1
+  `worst-frame >= 0.2` over the whole far band is unreachable; propose worst-frame over frames
+  273-285 or reporting it without the gate.
 
 ## Fixed settings (all stages)
 
