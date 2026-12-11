@@ -62,6 +62,11 @@ tail -f scale_frontier_*.log
 Options: `--subjects ...`, `--cells "2,3,4,5,6,8,10"`, `--env-cell 2.68`, `--name <stamp>`,
 `--sanity-tol 0.06`, `--skip-plot` (if matplotlib is missing on the box).
 
+**Visualisation.** Add `--viz` to save the per-condition boards, rendered stereo pairs and
+pred-vs-GT depth panels for inspection (`--viz-frames` defaults to 270,278,285,292,300,306;
+`--viz-scale`/`--viz-pad` control the crop). The visual tree is written under
+`results/temporal/scale_frontier/<stamp>/viz/` and is explained in its own `README.md`.
+
 Expected cost: 1-2 h (4 subjects x 10 conditions x 37 frames; one deployment preparation).
 
 ## 5. Pre-registered decision rules
@@ -97,6 +102,10 @@ results.
 - `frontier.png` — coverage vs minimum cell, with the `r_min` legality lines
 - `check.txt` — sanity, H1-envelope, frontier table, D1 candidates, C1 flags
 - `manifest.json` — git rev, argv, subjects/rounds/unit sha, z_ref, frames, area_samples
+- `viz/` (with `--viz`) — `boards/` (每条件纹理板，红网格 = leaf cell 边界，另有每 subject 的画廊),
+  `frames/<subject>/<condition>/f<frame>_{left,right,mask,panel}.png`（panel = 左图裁剪 |
+  预测视差 | GT 平面拟合视差 | deploy mask，同一颜色标尺），`conditions.csv`（每条件的 cell 尺寸与
+  r15），`README.md`（布局说明）
 
 ## 7. Results (filled 2026-12-11)
 
@@ -117,7 +126,7 @@ results.
 | envelope | leaf 12x13 -> cells 2.67 x 2.77 board px |
 | subjects | EQDP r200, CAP81 r300, FAR1 r70, FULL1 r300 |
 | reproducibility | two runs: max abs difference of any `supp_mean` = **1.3e-05**; `check.txt` identical except the stamp. Treat the measurement as deterministic. |
-| manifest | **missing in both runs** (the probe crashed at the last line, `write_manifest`, on a duplicate `argv`; fixed in `12508a2`). All analysis files are complete; `check.txt` carries the provenance needed below. |
+| manifest | **missing in both runs** (the probe crashed at the last line, `write_manifest`, on a duplicate `argv`; fixed in `12508a2`). All analysis files are complete; `check.txt` carries the provenance needed below. **The two runs above were produced before `--viz` existed**: to inspect the visualisations, rerun the probe with `--viz` (same command, add `--viz`); the scoring is deterministic, so the numbers will match. |
 
 ### 7.2 Sanity (C0) — deviation from the pre-registered rule, explained
 

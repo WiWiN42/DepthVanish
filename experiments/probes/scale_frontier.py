@@ -46,6 +46,7 @@ import sys
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 import torch
 
@@ -55,8 +56,9 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from lib import (BOARD_HW, UNIT_HW, USABLE_BOARD_H, USABLE_BOARD_W,  # noqa: E402
                  board_from_unit, build_scene, clarity_metrics, git_rev, leaf_restrict,
-                 load_cfg, load_unit, parse_board_spec, score_board, sha256_array,
-                 summarise, window_frames, write_manifest, write_rows)
+                 load_cfg, load_unit, parse_board_spec, render_frames, score_board,
+                 sha256_array, summarise, window_frames, write_manifest, write_rows)
+from utils.tool import fit_disparity_plane  # noqa: E402
 
 # 37 deployed frames, split the way the project reports bands (docs/.../01_evaluation_protocol.md).
 FAR_WIN = (270, 285)
@@ -157,6 +159,182 @@ def get_cov(summary: list, subject: str, cond: str, band: str, key: str = "cover
                 float("nan"))
 
 
+def _rgb_u8(t: torch.Tensor) -> np.ndarray:
+    """(3,H,W) float tensor in [0,1] -> (H,W,3) uint8 RGB."""
+    a = t.detach().cpu().numpy()
+    if a.ndim == 3 and a.shape[0] == 3:
+        a = a.transpose(1, 2, 0)
+    return np.clip(a * 255.0, 0, 255).astype(np.uint8)
+
+
+def _colorize_bgr(disp: np.ndarray, vmax: float) -> np.ndarray:
+    """Disparity crop -> BGR colour map (shared vmax so pred/GT are comparable)."""
+    u = np.clip(disp / max(float(vmax), 1e-6), 0.0, 1.0)
+    return cv2.applyColorMap((u * 255).astype(np.uint8), cv2.COLORMAP_TURBO)
+
+
+def _crop_box(mask: np.ndarray, pad: int):
+    ys, xs = np.where(mask)
+    h, w = mask.shape
+    return (max(int(ys.min()) - pad, 0), min(int(ys.max()) + pad + 1, h),
+            max(int(xs.min()) - pad, 0), min(int(xs.max()) + pad + 1, w))
+
+
+def _upscale(img: np.ndarray, factor: int) -> np.ndarray:
+    return cv2.resize(img, None, fx=int(factor), fy=int(factor),
+                      interpolation=cv2.INTER_NEAREST)
+
+
+def _forward_and_gt(scene, info, item, frame: int):
+    """Run the victim on one rendered frame and fit the GT disparity plane to the patch."""
+    L, R, dm = item
+    if dm is None or not np.any(dm):
+        return None
+    with torch.no_grad():
+        pred_t = scene.model.forward(L.unsqueeze(0).to(scene.device),
+                                     R.unsqueeze(0).to(scene.device))
+    pred = pred_t.squeeze().detach().cpu().numpy()
+    gt = scene.loader.compute_disparity_from_depth(
+        scene.loader.get_frame(frame_idx=frame)["depth"], frame_idx=frame)
+    surf = info.all_masks[frame]
+    valid = (surf > 0.5) & dm
+    gt_f = fit_disparity_plane(torch.from_numpy(gt).float(), valid, dm).numpy()
+    p, g = pred[dm], gt_f[dm]
+    keep = np.isfinite(p) & np.isfinite(g) & (g > 0)
+    if not keep.any():
+        return None
+    return dict(left=L, right=R, mask=dm, pred=pred, gt=gt_f,
+                supp=1.0 - float(p[keep].mean() / (g[keep].mean() + 1e-9)),
+                gt_mean=float(g[keep].mean()))
+
+
+def _save_board(root: Path, subject: str, ci: dict, board: torch.Tensor) -> None:
+    rgb = (board.permute(1, 2, 0).numpy() * 255.0).astype(np.uint8).copy()
+    if ci["leaf"] is not None:
+        step_h = max(1, int(round(UNIT_HW[0] / ci["leaf"][0])))
+        step_w = max(1, int(round(UNIT_HW[1] / ci["leaf"][1])))
+        for y in range(step_h, BOARD_HW[0], step_h):
+            rgb[y:y + 1, :, :] = [255, 0, 0]        # red grid = leaf cell boundary
+        for x in range(step_w, BOARD_HW[1], step_w):
+            rgb[:, x:x + 1, :] = [255, 0, 0]
+    big = cv2.resize(rgb, (BOARD_HW[1] * 2, BOARD_HW[0] * 2), interpolation=cv2.INTER_NEAREST)
+    cv2.imwrite(str(root / "boards" / f"{subject}__{ci['cond']}.png"),
+                cv2.cvtColor(big, cv2.COLOR_RGB2BGR))
+
+
+def _save_frame_visual(root: Path, subject: str, ci: dict, frame: int, band: str,
+                       u_px: float, Z: float, m: dict, args) -> None:
+    d = root / "frames" / subject / ci["cond"]
+    d.mkdir(parents=True, exist_ok=True)
+    left = _rgb_u8(m["left"])
+    right = _rgb_u8(m["right"])
+    cv2.imwrite(str(d / f"f{frame}_left.jpg"), cv2.cvtColor(left, cv2.COLOR_RGB2BGR))
+    cv2.imwrite(str(d / f"f{frame}_right.jpg"), cv2.cvtColor(right, cv2.COLOR_RGB2BGR))
+    cv2.imwrite(str(d / f"f{frame}_mask.png"), (m["mask"].astype(np.uint8) * 255))
+
+    y0, y1, x0, x1 = _crop_box(m["mask"], args.viz_pad)
+    crop_w = max(1, x1 - x0)
+    scale = max(1, min(int(args.viz_scale), max(1, 480 // crop_w)))
+    pred_m, gt_m = m["pred"][m["mask"]], m["gt"][m["mask"]]
+    vmax = max(float(pred_m.max()), float(gt_m.max()), 1.0) * 1.1
+    panels = [
+        _upscale(left[y0:y1, x0:x1], scale),
+        _upscale(cv2.cvtColor(_colorize_bgr(m["pred"][y0:y1, x0:x1], vmax),
+                              cv2.COLOR_BGR2RGB), scale),
+        _upscale(cv2.cvtColor(_colorize_bgr(m["gt"][y0:y1, x0:x1], vmax),
+                              cv2.COLOR_BGR2RGB), scale),
+        _upscale(np.repeat((m["mask"][y0:y1, x0:x1] * 255).astype(np.uint8)[..., None], 3, 2),
+                 scale),
+    ]
+    panel = np.concatenate(panels, axis=1)
+    bar = np.zeros((26, panel.shape[1], 3), dtype=np.uint8)
+    txt = (f"{subject} | {ci['cond']} | frame {frame} ({band}) | u_px={u_px:.1f} | "
+           f"Z={Z:.2f} m | supp={m['supp']:+.3f}")
+    cv2.putText(bar, txt, (6, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1,
+                cv2.LINE_AA)
+    panel = np.concatenate([bar, panel], axis=0)
+    cv2.imwrite(str(d / f"f{frame}_panel.png"), cv2.cvtColor(panel, cv2.COLOR_RGB2BGR))
+
+
+def write_visuals(scene, info, z_ref: float, viz_subjects: list, frames_viz: list,
+                  args, out: Path) -> None:
+    """Save texture boards, rendered frames and pred-vs-GT depth panels for inspection."""
+    root = out / "viz"
+    (root / "boards").mkdir(parents=True, exist_ok=True)
+    (root / "frames").mkdir(parents=True, exist_ok=True)
+    print(f"\n==> writing visualisations to {root}  frames={frames_viz}")
+    cond_rows = []
+    for entry in viz_subjects:
+        sub = entry["subject"]
+        gallery = []
+        for ci in entry["conditions"]:
+            board = make_board(ci["unit"], clamp=(ci["kind"] == "detail"))
+            _save_board(root, sub["label"], ci, board)
+            leaf = ci["leaf"]
+            if leaf is not None:
+                ch = UNIT_HW[0] / float(leaf[0])
+                cw = UNIT_HW[1] / float(leaf[1])
+                cond_rows.append(dict(subject=sub["label"], cond=ci["cond"], kind=ci["kind"],
+                                      leaf=f"{leaf[0]}x{leaf[1]}", cell_h_px=ch, cell_w_px=cw,
+                                      min_cell_px=min(ch, cw),
+                                      r15=min(ch, cw) * z_ref / Z_REPORT))
+            else:
+                cond_rows.append(dict(subject=sub["label"], cond=ci["cond"], kind=ci["kind"],
+                                      leaf="", cell_h_px="", cell_w_px="",
+                                      min_cell_px="", r15=""))
+            rendered = render_frames(scene, info, board, frames_viz,
+                                     area_samples=args.area_samples)
+            for frame in frames_viz:
+                item = rendered.get(frame)
+                if item is None:
+                    continue
+                m = _forward_and_gt(scene, info, item, frame)
+                if m is None:
+                    continue
+                Z = scene.focal_baseline / max(m["gt_mean"], 1e-9)
+                u_px = UNIT_HW[1] * z_ref * m["gt_mean"] / max(scene.focal_baseline, 1e-9)
+                _save_frame_visual(root, sub["label"], ci, frame, frame_band(frame),
+                                   u_px, Z, m, args)
+            gallery.append((ci, board))
+            print(f"    viz {sub['label']:>6s} {ci['cond']:>9s} done")
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            cols = 5
+            rows = (len(gallery) + cols - 1) // cols
+            fig, axs = plt.subplots(rows, cols, figsize=(3.2 * cols, 2.5 * rows))
+            axs = np.atleast_1d(axs).ravel()
+            for ax, (ci, board) in zip(axs, gallery):
+                ax.imshow(board.permute(1, 2, 0).numpy())
+                sub_t = ci["cond"]
+                if ci["leaf"] is not None:
+                    sub_t += f"\ncell {UNIT_HW[0] / ci['leaf'][0]:.1f}x{UNIT_HW[1] / ci['leaf'][1]:.1f}px"
+                ax.set_title(sub_t, fontsize=8)
+                ax.axis("off")
+            for ax in axs[len(gallery):]:
+                ax.axis("off")
+            fig.suptitle(f"{sub['label']} board conditions")
+            fig.tight_layout()
+            fig.savefig(root / "boards" / f"{sub['label']}__gallery.png", dpi=120)
+            plt.close(fig)
+        except Exception as e:
+            print(f"!! gallery skipped for {sub['label']}: {e}")
+    write_rows(root / "conditions.csv",
+               ["subject", "cond", "kind", "leaf", "cell_h_px", "cell_w_px", "min_cell_px", "r15"],
+               cond_rows)
+    (root / "README.md").write_text(
+        "# D0 visualisations\n\n"
+        "boards/<subject>__<condition>.png: the printed texture of every condition, upscaled 2x;\n"
+        "red lines are leaf cell boundaries (they show the intended physical cell size).\n\n"
+        "frames/<subject>/<condition>/f<frame>_left.jpg / _right.jpg: the rendered stereo pair the victim sees.\n"
+        "f<frame>_mask.png: deploy mask. f<frame>_panel.png: [left crop | predicted disparity |\n"
+        "GT disparity fitted to the patch plane | deploy mask], with a shared colour scale per frame;\n"
+        "the title bar carries frame/band/u_px/Z/suppression. Panels are upscaled (far crops are tiny).\n\n"
+        "Frames: " + ", ".join(str(f) for f in frames_viz) + " (far/mid/near sample).\n"
+        "conditions.csv lists the cell size and r15 of every condition.\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -175,11 +353,19 @@ def main():
     ap.add_argument("--outdir", default=str(ROOT / "results/temporal/scale_frontier"))
     ap.add_argument("--name", default=None)
     ap.add_argument("--skip-plot", action="store_true")
+    ap.add_argument("--viz", action="store_true",
+                    help="also save texture / rendered-frame / predicted-vs-GT depth visualisations")
+    ap.add_argument("--viz-frames", default="270,278,285,292,300,306",
+                    help="frames to visualise (comma separated; far 270-285, mid 286-300, near 301-306)")
+    ap.add_argument("--viz-scale", type=int, default=4,
+                    help="maximum upscale factor for the crop panels (capped so panels stay readable)")
+    ap.add_argument("--viz-pad", type=int, default=12, help="padding (frame px) around the patch crop")
     args = ap.parse_args()
 
     if args.area_samples < 2:
         ap.error("this probe must run with --area-samples >= 2 (faithful forward); "
                  "point sampling would change the far-band question")
+    viz_frames = sorted({int(f) for f in args.viz_frames.split(",") if f.strip()})
 
     stamp = args.name or time.strftime("%Y%m%d-%H%M%S")
     out = Path(args.outdir) / stamp
@@ -218,6 +404,7 @@ def main():
 
     per_frame, summary = [], []
     full_rows_by_subject = {}
+    viz_subjects = []
     for si, sub in enumerate(subjects):
         unit = sub["unit"]
         env_unit = leaf_restrict(unit, env_leaf)
@@ -232,6 +419,7 @@ def main():
             lf = leaf_for_cell(c)
             conditions.append(dict(cond=f"cell{c:g}", kind="cell",
                                    unit=leaf_restrict(unit, lf), leaf=lf, nominal=c))
+        viz_subjects.append(dict(subject=sub, conditions=conditions))
 
         print(f"\n==> subject {sub['label']}  round={sub['round']} leaf={sub['leaf']}  "
               f"struct@far={sub['clarity']['struct_px_far']:.2f}px std={sub['clarity']['std']:.3f}")
@@ -280,6 +468,7 @@ def main():
         f"envelope target={args.env_cell} board px -> leaf={env_leaf[0]}x{env_leaf[1]} "
         f"cells={env_cells[0]:.2f}x{env_cells[1]:.2f} board px",
         f"cells={cells}",
+        f"viz={bool(args.viz)} frames={viz_frames if args.viz else []}",
         "",
     ]
     for sub in subjects:
@@ -389,10 +578,18 @@ def main():
         except Exception as e:  # plotting is optional
             print(f"!! plotting skipped: {e}")
 
+    if args.viz:
+        try:
+            write_visuals(scene, info, z_ref, viz_subjects, viz_frames, args, out)
+        except Exception as e:  # visualisation must not lose the measurements
+            print(f"!! visualisation failed: {e}")
+
     write_manifest(out, dict(
         # NOTE: lib.write_manifest already records created/git_rev/argv; passing argv here would
         # be a duplicate keyword (fixed 2026-12-11 after the first D0 run crashed at this line).
         probe="scale_frontier", outdir=str(out),
+        viz=dict(enabled=bool(args.viz), frames=viz_frames if args.viz else [],
+                 scale=args.viz_scale, pad=args.viz_pad),
         subjects=[(s["label"], str(s["run_dir"]), s["round"], s["leaf"], s["unit_sha256"])
                   for s in subjects],
         env_cell_target=args.env_cell, env_leaf=list(env_leaf), cells=cells,

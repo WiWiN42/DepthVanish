@@ -81,6 +81,12 @@ CUDA_VISIBLE_DEVICES=<空闲卡> python experiments/probes/scale_frontier.py \
   --cfg src/config/temporal/deeppruner.py --set exp.gpu=0
 ```
 可选：`--subjects ... --cells ... --env-cell 2.68 --name <stamp> --sanity-tol 0.06 --skip-plot`。
+
+**可视化：** 加 `--viz`（可选 `--viz-frames 270,278,285,292,300,306 --viz-scale 4 --viz-pad 12`），
+会额外保存每个条件的纹理板（红网格 = leaf cell 边界）、渲染的左右图、deploy mask 和
+「左图裁剪 | 预测视差 | GT 平面拟合视差 | mask」对比面板，以及每 subject 的板子画廊与
+`conditions.csv`。首次 D0 运行在 `--viz` 加进来之前，若要检查可视化需按同样命令加 `--viz`
+重跑一次（评分是确定性的，数字不变）。
 预计 1–2 h（4 个 subject × 10 个条件 × 37 帧的前向/渲染；部署只准备一次）。
 
 ## 6. 产物
@@ -92,7 +98,10 @@ CUDA_VISIBLE_DEVICES=<空闲卡> python experiments/probes/scale_frontier.py \
 - `frontier.csv`：envelope/cell 条件的 cell 与 coverage（画图用）；
 - `frontier.png`：far/near coverage vs min cell，附 r_min=1/1.5/2 的合法线；
 - `check.txt`：sanity、H1、frontier、D1 候选、C1 风险标记；
-- `manifest.json`：git rev、argv、subjects/rounds/unit sha、z_ref、frames、area_samples。
+- `manifest.json`：git rev、argv、subjects/rounds/unit sha、z_ref、frames、area_samples；
+- `viz/`（加 `--viz`）：`boards/`（每条件纹理板 + 每 subject 画廊，红网格 = leaf cell 边界）、
+  `frames/<subject>/<condition>/f<frame>_{left,right,mask,panel}.png`（panel 含左图裁剪、预测视差、
+  GT 视差、deploy mask，同一颜色标尺）、`conditions.csv`、`README.md`。
 
 ## 7. 注意事项
 
