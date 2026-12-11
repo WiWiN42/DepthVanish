@@ -390,7 +390,9 @@ def main():
             print(f"!! plotting skipped: {e}")
 
     write_manifest(out, dict(
-        probe="scale_frontier", outdir=str(out), argv=sys.argv,
+        # NOTE: lib.write_manifest already records created/git_rev/argv; passing argv here would
+        # be a duplicate keyword (fixed 2026-12-11 after the first D0 run crashed at this line).
+        probe="scale_frontier", outdir=str(out),
         subjects=[(s["label"], str(s["run_dir"]), s["round"], s["leaf"], s["unit_sha256"])
                   for s in subjects],
         env_cell_target=args.env_cell, env_leaf=list(env_leaf), cells=cells,
