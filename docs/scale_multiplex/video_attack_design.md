@@ -1,15 +1,19 @@
 # Video Attack Design: Scale-Multiplexed Patches for Stereo Video
 
-**Status.** Design note, Dec 11 2026. This is the reference document for the video-attack line.
-No experiment described here has been run yet. It supersedes the earlier "E4 physical-forward
+**Status.** Design note + stage plan, Dec 11 2026. This is the reference document for the
+video-attack line. It lives in `docs/scale_multiplex/`, which also holds the per-stage documents
+(`README.md`, `01_D0...`-`08_P2...`). Stage D0 is implemented and not yet run; no training
+experiment has been run yet. It supersedes the earlier "E4 physical-forward
 training" framing: that plan modelled printing/imaging degradations (PSF / tone quantization /
 illumination EOT); the user's physical premise is different — a coarse, legible texture that a
 camera captures after printing — so the design below replaces full imaging simulation with a
 per-scale legality condition and a scale-multiplexed patch representation.
 
 **Audience.** The author and any agent continuing this work. Read
-`docs/far_range_experiments/08_project_roadmap.md` first for the pre-Dec-11 context, then
-`docs/faithful_forward.md` (renderer correctness) and this note.
+`../far_range_experiments/08_project_roadmap.md` first for the pre-Dec-11 context, then
+`../faithful_forward.md` (renderer correctness) and this note. The stage documents in this
+directory (`README.md`, `01_D0...`-`08_P2...`) carry the frozen decision rules and the results
+templates.
 
 ---
 
@@ -236,6 +240,13 @@ temporal-consistency concerns for temporal video depth models are out of scope (
 
 ## 7. Experimental plan (confirmed Dec 11 2026)
 
+**Stage documents.** The overview below is the plan; each stage has its own document in this
+directory with the frozen rules and a results template: [README](README.md),
+[`01_D0`](01_D0_scale_frontier.md), [`02_D1`](02_D1_legal_envelope.md),
+[`03_D2`](03_D2_multiscale_decoupling.md), [`04_D3`](04_D3_trajectory_objective.md),
+[`05_D4`](05_D4_digital_freeze.md), [`06_P0`](06_P0_print_capture_calibration.md),
+[`07_P1`](07_P1_physical_verification.md), [`08_P2`](08_P2_decision_tree.md).
+
 Workflow: **digital first, physical after.** The digital phase produces a *design frontier* — far
 coverage versus legal cell size — so the physical phase can map its measured camera fidelity onto
 the curve instead of forcing a premature `r_min` guess into the digital design.
@@ -399,7 +410,8 @@ digital phase ~2-3 days elapsed with 2 GPUs; P0 1 day; P1 1-2 days.
 | config keys | `src/config/temporal/deeppruner.py` | only additive keys with historical defaults; the fork script reads them |
 
 All new options are default-off and the historical scripts are untouched; default renders stay
-bit-identical (S5b hash `4069d896b466749e` is the regression baseline).
+bit-identical (S5b hash `4069d896b466749e` is the regression baseline). Each row's stage document
+lives in this directory (`01_D0...`-`08_P2...`).
 
 ## 9. Risks, fallbacks, and parked directions
 
@@ -438,7 +450,7 @@ bit-identical (S5b hash `4069d896b466749e` is the regression baseline).
    unverified in the SETUP.
 6. **One change at a time.** D2 isolates representation (A vs B); objective and equalisation
    ablations come after the representation question is answered.
-7. **Sampling rule** (`docs/reproducibility_calibration.md`): binary questions n=1; graded questions
+7. **Sampling rule** (`../reproducibility_calibration.md`): binary questions n=1; graded questions
    n>=3 seeds. Single-frame/single-seed differences of one or two frames are not evidence.
 8. **Multi-scale is not a far-enhancement device.** It is a coupling/feasibility device. The far
    ceiling levers are `N`/`w/B`, print size (parked), print-camera fidelity, and the `k` target. If
@@ -472,11 +484,11 @@ Open items (closed by the corresponding step):
 
 ## 12. References
 
-- `docs/far_range_experiments/08_project_roadmap.md` — pre-Dec-11 context, decisions, evidence ledger.
-- `docs/faithful_forward.md` — area-integration forward, renderer bug, physical presets.
-- `docs/bandwidth_cap_design.md` — texel-pitch / bandwidth-cap reasoning (precursor of the
+- `../far_range_experiments/08_project_roadmap.md` — pre-Dec-11 context, decisions, evidence ledger.
+- `../faithful_forward.md` — area-integration forward, renderer bug, physical presets.
+- `../bandwidth_cap_design.md` — texel-pitch / bandwidth-cap reasoning (precursor of the
   per-scale legality condition).
-- `docs/reproducibility_calibration.md` — sampling rules, noise levels.
+- `../reproducibility_calibration.md` — sampling rules, noise levels.
 - Experimental results referenced above (canonical directories): `results/temporal/distance/...EQUALIZED`,
   `results/temporal/bandwidth/...`, `results/temporal/transfer/...`,
   `results/temporal/board_roster/20261210-132532`,

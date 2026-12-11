@@ -1,0 +1,66 @@
+# P2 — Decision tree and decision log
+
+**Status.** Decision document. Invoked when a gate fails (C1 fail/marginal, P0 no deployable
+candidate, P1 retention below the rule) or when a stage reveals a contradiction. No experiments
+are defined here; each branch points to the stage that must be re-planned.
+
+**Depends on.** D1 / P0 / P1 outcomes.
+**Blocks.** the next iteration of the design (which may re-enter D1 with a changed geometry).
+
+## 1. Branches
+
+### B1 — C1 fail: the legal envelope cannot carry far (D1 far coverage@0.3 < 0.3)
+
+Options, in the order to evaluate them:
+
+1. **Geometry**: re-examine `N` (4/5/6) and the cell size at the fixed print; `N=4` has the higher
+   one-period bound but fewer repeats — did D1 actually cover it? Record the best legal point.
+2. **Print size** (parked item, needs a user decision): a larger print raises the image size of
+   the same physical structure and therefore the camera-resolvable detail. The E2.1 A route
+   (print-scale 1.4-1.6) showed the digital gain; a physical re-assessment is required.
+3. **Far target**: redefine the coverage-first target for far (e.g. accept the measured legal
+   frontier and report the distance/coverage profile instead of a fixed far threshold).
+4. **Multi-scale is not an option here** — it cannot repair the far band (guardrail 4).
+
+### B2 — C1 marginal (far coverage@0.3 in [0.3, 0.5))
+
+Proceed to D2/D3 but write the far target explicitly lowered in the stage documents; P0/P1 evaluate
+the lower target. Record the revised numbers in the README status table.
+
+### B3 — P0 no deployable candidate (`c*` beyond every frontier point)
+
+1. Check whether the fidelity criterion is too strict for the actual goal (re-freeze the rule with
+   the user if it was provisional).
+2. Larger print (as B1 option 2).
+3. Higher-resolution capture (different camera) if the physical claim needs it.
+4. Fall back to the coarsest frontier point and report the coverage price.
+
+### B4 — P1 retention low while the structure is legal
+
+1. Inspect illumination / contrast / material / mounting (imaging issue, not attack structure).
+2. Adjust palette K / paper / surface finish; re-capture.
+3. If still low, treat as a physical-fidelity failure and go to B3.
+
+### B5 — seed instability (D4 bimodal seeds)
+
+Repeat with more seeds; if bimodal persists, record the candidate as unstable and either
+- choose a lower-variance configuration (often coarser cells / simpler representation), or
+- treat the instability as a finding and report it; do not start P0 on an unstable candidate.
+
+### B6 — cross-model transfer collapse (D3)
+
+Report the transfer drop; decide between (a) accepting DeepPruner-primary scope for this round,
+(b) per-victim training (new scope), (c) reporting transferability as a limitation. No silent
+re-scoping.
+
+## 2. Decision log (append only)
+
+| date | branch | condition / numbers | decision | evidence / doc updated |
+|---|---|---|---|---|
+| TODO | TODO | TODO | TODO | TODO |
+
+## 3. Notes
+
+- Each branch must update the affected stage document, the README status table, and, if a constant
+  changes (`r_min`, `K`, far target), the design document's confirmed-decisions section.
+- Do not reword pre-registered rules to fit the data; branch decisions are recorded here instead.

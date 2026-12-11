@@ -2,7 +2,7 @@
 
 ## 1. 目的与在整体计划中的位置
 
-D0 是视频攻击计划（`docs/video_attack_design.md` §7）的第一个数字阶段，**不训练任何 patch**，只做前向渲染与评分。
+D0 是视频攻击计划（`docs/scale_multiplex/video_attack_design.md` §7）的第一个数字阶段，**不训练任何 patch**，只做前向渲染与评分。
 
 要回答三个问题：
 
