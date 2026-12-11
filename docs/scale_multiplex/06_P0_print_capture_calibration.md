@@ -16,7 +16,9 @@ designed envelope, and derive
 - `K` — usable number of printable tones,
 - `c*` — smallest cell size (board px and mm) that survives.
 
-Then map `c*` onto the D1 frontier and pick the deployable point.
+Then map `c*` onto the D1 frontier and pick the deployable point. The physical mechanisms that make
+this calibration decisive (near-Nyquist modulation, lens/ISP/print/lighting sensitivities) are
+summarised in [`00_resolution_edge_and_fragility.md`](00_resolution_edge_and_fragility.md).
 
 ## 2. Method
 

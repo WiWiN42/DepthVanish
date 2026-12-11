@@ -11,7 +11,9 @@ the candidate grids are fixed in §3, and one gate revision is requested in §6.
 
 Can a **physically legal coarse envelope alone** carry the far band? This is condition C1 of the
 whole physical route. Multi-scale detail cannot repair the far band, so this must be answered
-before any representational complexity is added.
+before any representational complexity is added. The design rationale (why the cell size is
+squeezed into a narrow band, and which factors are controllable) is in
+[`00_resolution_edge_and_fragility.md`](00_resolution_edge_and_fragility.md).
 
 ## 2. Inputs and fixed settings
 

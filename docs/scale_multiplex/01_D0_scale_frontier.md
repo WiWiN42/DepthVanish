@@ -262,3 +262,5 @@ geometric reasons. Proposal: define `worst-frame` over frames 273-285 (13 frames
   non-divisor adaptive pooling when it is used as a physical-resolution statement.
 - Post-run: the far band's three farthest frames (270-272) are effectively unattackable under the
   faithful forward; report far coverage with and without them, and see the gate revision in §7.6.
+- The interpretation of the "resolution edge" and the factor taxonomy (controllable / measurable /
+  given) is written up in [`00_resolution_edge_and_fragility.md`](00_resolution_edge_and_fragility.md).

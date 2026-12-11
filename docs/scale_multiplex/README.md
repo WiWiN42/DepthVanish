@@ -27,6 +27,14 @@ D0  envelope / frontier pre-analysis        (render-only; no training)
      └─ fail or marginal ── P2 branch (re-define far target, print size, or N)
 ```
 
+## Concept notes
+
+| document | contents |
+|---|---|
+| [`00_resolution_edge_and_fragility.md`](00_resolution_edge_and_fragility.md) | what "the far attack lives at the camera-resolution edge" means, why that component is physically fragile, and which factors are controllable / measurable / given |
+
+## Stages
+
 | stage | document | status | gate to the next stage |
 |---|---|---|---|
 | D0 | [`01_D0_scale_frontier.md`](01_D0_scale_frontier.md) | **completed 2026-12-11** (two reproducible runs; canonical `results/temporal/scale_frontier/20261211-151846`) | H1-envelope **not** supported as written; far effect is low-frequency and lives at the legal leaf scale; D1 candidates fixed (cell 4 board px); C1 high risk if P0 finds `c* >= 5.1 board px` |
