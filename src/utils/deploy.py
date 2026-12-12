@@ -1519,7 +1519,8 @@ class StereoPatchDeployer:
                            prefilter: float = 0.0,
                            psf_sigma: float = 0.0,
                            eot=None,
-                           frames: Optional[List[int]] = None) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
+                           frames: Optional[List[int]] = None,
+                           area_samples: int = 1) -> Tuple[List[torch.Tensor], List[torch.Tensor], List[np.ndarray], range]:
         """Render given patch into all stereo frames using precomputed deployment info.
 
         This is the actual rendering step, separated from prepare_deployment() so that the same deployment geometry can be reused with different patch images (e.g., during gradient-based optimization).
@@ -1632,6 +1633,7 @@ class StereoPatchDeployer:
                 prefilter=prefilter,
                 psf_sigma=psf_l,
                 shift_px=shift_l,
+                area_samples=area_samples,
             )
 
             # Right view (mask from left view is used for loss computation)
@@ -1645,6 +1647,7 @@ class StereoPatchDeployer:
                 prefilter=prefilter,
                 psf_sigma=psf_r,
                 shift_px=shift_r,
+                area_samples=area_samples,
             )
             
             frames_with_patch += 1

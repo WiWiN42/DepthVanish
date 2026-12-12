@@ -1,8 +1,10 @@
 # D1 — Legal-envelope decisive retraining (C1 test + far frontier)
 
-**Status.** Ready to implement. D0 completed (canonical `results/temporal/scale_frontier/20261211-151846`);
-the candidate grids are fixed in §3, and one gate revision is requested in §6. The training fork
-`src/opt_video_case_video.py` has not been written yet.
+**Status.** **Implementation ready, not yet run.** Training fork
+`src/opt_video_case_video.py` and launcher `experiments/launch_d1_2gpu.sh` are committed;
+the four arms and the D0-fixed grids are frozen in §3. D0 completed (canonical
+`results/temporal/scale_frontier/20261211-151846`). The worst-frame gate revision is resolved:
+it is **reported only** (user decision 2026-12-12, see §6).
 
 **Depends on.** D0 (H1-envelope evidence and D1 cell candidates).
 **Blocks.** D2 (only if D1 passes) and D3/D4; a fail sends the project to P2.
@@ -55,20 +57,36 @@ The screen uses 200 rounds far-only (~2.5 h/run, 2 GPUs in parallel). The 2-3 be
 area4 numbers (far cover@0.3 = 0.75, far mean 0.366, cover@0.5 = 0.31) are the legal-boundary
 baseline to match or beat; they are not a new result.
 
-## 4. Run (to be finalised once the fork and launcher exist)
+## 4. Run
 
 ```bash
 cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
-# launcher TBD: experiments/launch_d1_2gpu.sh (written after D0 selects the candidates)
+nohup bash experiments/launch_d1_2gpu.sh <gpuA> <gpuB> > launch_d1_$(date +%m%d_%H%M).log 2>&1 &
+tail -f launch_d1_*.log
 ```
 
-All runs write to `results/temporal/scale_multiplex/D1/<name>/`; resolved configs are archived by
-the training script.
+The launcher first runs a 2-round preflight per arm (checks geometry, legality log, both curriculum
+phases, completion), then runs two waves of two arms in parallel. Defaults: 300 rounds,
+`far_rounds=200`. `SKIP_PREFLIGHT=1` skips the check; `bash experiments/launch_d1_2gpu.sh --report`
+summarises finished runs (per-band mean/coverage, hard-frame mean, far-13 coverage).
+
+All runs write to `results/temporal/scale_multiplex/D1/<arm>/`; resolved configs are archived by
+the training script; logs/PIDs in `.../D1/logs/`. The fork only renders the frames that can
+contribute on non-checkpoint rounds, so the far-only phase does not pay the full-clip cost.
 
 ## 5. Metrics
 
-Per-frame `s_i`; far/mid/near coverage@0.3 and @0.5; worst-frame; inter-frame delta; `k_eff`;
-achieved/bound; structure visualisation (interval formation at cell scale) at checkpoints.
+Primary: per-frame `s_i`; far coverage@0.3 and @0.5 (frames 270-285); far mean; comparison with the
+CAP81 legal-boundary baseline (area4: far cov 0.75, far mean 0.366, cov@0.5 0.31).
+
+Secondary/reporting: mid/near coverage@0.3/@0.5; **worst-frame (reported only)**; far coverage over
+273-285 (excludes the three aliasing-hardest frames); per-frame suppression profile; inter-frame
+delta/std; `k_eff`; achieved/bound; structure visualisation at checkpoints.
+
+D1 also reports a **fragility suite** (inference-only): on the final checkpoint, re-render under
+area4 clean, area4 + PSF sigma 0.3/0.6, and sub-pixel shifts (±0.25/±0.5 frame px), and report
+far/mid/near retention. It is a reporting/tie-breaker criterion, not a gate, and does not add
+training-time imaging simulation.
 
 ## 6. Pre-registered gate (C1)
 
@@ -80,11 +98,11 @@ achieved/bound; structure visualisation (interval formation at cell scale) at ch
   C1 does not hold at this print/geometry; go to P2 (N, print size, or redefined far target).
   **Do not start multi-scale** — it cannot repair the far band.
 
-**D0-informed gate revision request (needs user approval before the batch).** The pre-registered
-`worst-frame >= 0.2` over the whole far band is unreachable: under the faithful forward the three
-farthest frames 270-272 are 0.01-0.11 for every board (the archived 0.2-0.33 at those frames was
-aliasing-driven). Proposal: define `worst-frame` over frames 273-285 (CAP81 worst = 0.24 there), or
-report it without the gate. The coverage clauses are unchanged.
+**Worst-frame (resolved 2026-12-12, user decision).** The pre-registered `worst-frame >= 0.2` over
+the whole far band is **not a gate**: under the faithful forward the three farthest frames 270-272
+are 0.01-0.11 for every board (the archived 0.2-0.33 there was aliasing-driven), so it is
+**reported only**. Far coverage@0.3 and @0.5 over frames 270-285 remain the gate; the 13-frame
+version (273-285) is a secondary report.
 
 Additional reported (not gates): mid/near coverage; whether `period_k=1` raises `k_eff` toward 1;
 whether equalisation helps under the coverage-first objective.
@@ -94,7 +112,7 @@ whether equalisation helps under the coverage-first objective.
 `results/temporal/scale_multiplex/D1/<name>/`: `effect.csv`, `metrics.csv`, `proxies.csv`,
 `grad_norms.csv`, `roundNNN/` with images/depth/masks/board, `log.log`, resolved config.
 A combined analysis file `results/temporal/scale_multiplex/D1/summary.md` is produced after the
-batch (tables + structural visualisations).
+batch (tables + structural visualisations + the fragility suite).
 
 ## 8. Results (fill after the runs)
 

@@ -8,6 +8,14 @@ exp = dict(
     log_grad_norm=True,
     equalize_frames=True,
     deterministic=False,   # cudnn.deterministic + torch.use_deterministic_algorithms
+    # --- read ONLY by src/opt_video_case_video.py (the D1 fork; all default OFF) ---
+    # far_rounds: curriculum. 0 = off (train on deploy.train_frames only, historical). > 0:
+    #   rounds 1..far_rounds train on deploy.train_frames; the remaining rounds train on the
+    #   whole deployed window minus the holdout set (docs/scale_multiplex/02_D1_legal_envelope.md).
+    far_rounds=0,
+    # min_cell_board_px: physical-legality floor. > 0 asserts that the leaf cell is at least
+    #   this many board pixels in BOTH dimensions (D1 uses 4.0: 3.1 cm at the reference frame).
+    min_cell_board_px=0.0,
 )
 
 dataset = dict(
