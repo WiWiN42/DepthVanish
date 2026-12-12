@@ -219,6 +219,41 @@ the revised target above is the recorded decision, not a silent rewording.
 - CAP81 reference: vertical bright bars with horizontal dark bands
   (`results/temporal/bandwidth/deeppruner_CAP8x9_seed1/round300/_board.jpg`).
 
+### 8.6 Fragility suite (`D1_robustness/d1_first`, 2026-12-12)
+
+Inference-only fixed perturbations on the final boards (area4; reporting only, no gate):
+clean, PSF sigma 0.3/0.6 frame px, fixed sub-pixel shifts +/-0.25 frame px in x/y. Re-rendered
+by `experiments/probes/scale_multiplex/d1_robustness.py`; numbers below are recomputed from
+`summary.csv` (the first `retention.csv` repeated the far row for mid/near because of a
+hard-coded band; fixed in `365da89`; `summary.csv`/`per_frame.csv` were correct).
+
+| subject | clean far (mean / cov@0.3) | psf0.3 | psf0.6 | shift +/-0.25 |
+|---|---|---|---|---|
+| A3 N4 k1 final | 0.361 / 0.75 | cov 0.69, mean ret 1.01 | cov 0.75, mean ret **0.89**, min 0.232->0.136 | cov 0.75, mean ret 0.99-1.01 |
+| A3 N4 k1 r280 | 0.357 / 0.75 | cov 0.81, mean ret 1.01 | cov 0.75, mean ret 0.92 | cov 0.75-0.81, mean ret 1.00-1.02 |
+| A1 N5 k1 final | 0.255 / 0.38 | cov 0.38, mean ret 0.99 | **cov 0.31 (ret 0.83)**, mean ret 0.88, min 0.05 | cov 0.38-0.44, mean ret ~1.00 |
+
+Reading:
+- **N=4 far band survives small PSF and sub-pixel phase shifts**: far coverage is unchanged
+  (12/16) at psf0.6, only the mean drops ~11%; worst frame 0.232 -> 0.136. This softens D0's
+  "near-Nyquist effect is destroyed by any blur" for the *uniform moderate* N=4 solution: the
+  coverage margin comes from the longer period/larger cells (1.5-1.9 image px).
+- **mid remains the weak band and is phase-sensitive**: A3 mid cov@0.3 0.40 clean -> 0.33/0.47
+  for +0.25/-0.25 shifts (r280: 0.53 -> 0.47/0.60); psf alone leaves it unchanged. This matches
+  the frame-specific mid failures in 8.5 and is the main target of D1b.
+- **near is stable** (cov 1.00, mean ret ~1.00) under every condition.
+- A3 r280 and final have the same probe far coverage; r280 has better mid coverage (0.53 vs
+  0.40) but the pre-registered primary endpoint remains the final round.
+- Caveat: the suite is a *fixed, small* perturbation set. It does not include ISP denoise/demosaic,
+  print/lighting contrast loss, sensor noise, or larger defocus; P0 remains the judge of the
+  physical chain. The positive signal is that small optical/sampling perturbations do not erase
+  the far coverage, which is what P0 needs to confirm.
+
+Re-running the probe (optional, to regenerate the corrected `retention.csv`):
+`CUDA_VISIBLE_DEVICES=<free> python experiments/probes/scale_multiplex/d1_robustness.py --cfg-run
+results/temporal/scale_multiplex/D1/d1_N4_k1 --runs A3_final=...:300 A3_r280=...:280
+A1_final=...:300 --frames 270 306 --name d1_fixed`.
+
 ### 8.5 Contradictions / anomalies
 
 - A4 (N=4, k=0) never learns far (0.00 from round 1), while A2 (N=5, k=0) does learn it in
