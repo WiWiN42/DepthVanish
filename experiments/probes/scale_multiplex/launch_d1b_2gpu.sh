@@ -149,7 +149,7 @@ preflight_arm() {
   grep -q "D1 LEGALITY: leaf (8, 9) -> cells 4x5" "$log" \
     || { echo "!! legality log missing"; grep -n "D1 LEGALITY" "$log" || true; return 1; }
   if [ "$name" = "d1b_allframe" ]; then
-    grep -q "give gradient 270-276,281-290,295-306 (29 frames)" "$log" \
+    grep -q "give gradient 270-276,281-290,295-306 (29)" "$log" \
       || { echo "!! all-frame set wrong"; grep -n "give gradient" "$log" || true; return 1; }
   else
     grep -q "D1 PHASE2 SET" "$log" \

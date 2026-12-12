@@ -238,10 +238,10 @@ def main():
             if cond == "clean":
                 continue
             for band in ("far", "mid", "near"):
-                cc = get_metric(summary, "clean", "far", "cover", subject=label)
-                mc = get_metric(summary, "clean", "far", "supp_mean", subject=label)
-                cv = get_metric(summary, cond, "far", "cover", subject=label)
-                mv = get_metric(summary, cond, "far", "supp_mean", subject=label)
+                cc = get_metric(summary, "clean", band, "cover", subject=label)
+                mc = get_metric(summary, "clean", band, "supp_mean", subject=label)
+                cv = get_metric(summary, cond, band, "cover", subject=label)
+                mv = get_metric(summary, cond, band, "supp_mean", subject=label)
                 retention.append(dict(subject=label, cond=cond, band=band,
                                       cover_clean=cc, cover= cv,
                                       cover_ratio=float(cv / cc) if cc else float("nan"),
