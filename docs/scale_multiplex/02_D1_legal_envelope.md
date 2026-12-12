@@ -117,37 +117,112 @@ batch (tables + structural visualisations + the fragility suite). The fragility 
 `results/temporal/scale_multiplex/D1_robustness/<stamp>/` (`retention.csv`, `check.txt`,
 `retention.png`).
 
-## 8. Results (fill after the runs)
+## 8. Results (filled 2026-12-12 from the downloaded runs)
 
-**Executed by:** TODO
-**Date(s):** TODO
-**git rev:** TODO
+**Executed by:** root agent + launcher on the GPU box
+**Date(s):** 2026-12-12, wave 1 13:54-15:34, wave 2 15:34-17:17 (each arm ~1h36)
+**git rev:** training fork/launcher = `1e83b9a` (robustness probe `d14658b` added but not run)
+**Sanity:** all four arms completed 300/300 rounds; resolved configs match the frozen plan
+(`area_samples=4`, `far_rounds=200`, leaf (8,9), `min_cell_board_px=4.0`, unit 32x36 / 32x45,
+`period_k` as assigned, equalisation ON); no NaN/empty-mask crash in the logs.
 
-### 8.1 Screen (200 rounds, far-only)
+### 8.1 Screen (round 200 = phase-1 end, far-only)
 
-| arm | N | cell/leaf | `period_k` | equalise | far cov@0.3 | far cov@0.5 | far mean | mid cov | near cov | worst frame | onset |
+| arm | N | cell/leaf | `period_k` | far cov@0.3 | far cov@0.5 | far mean | mid cov | near cov | hard 270-272 | far-13 cov |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A1 N5 k1 | 5 | 4x4 (8,9) | 1 | 0.62 | 0.00 | 0.286 | 0.47 | 0.83 | 0.171 | 0.77 |
+| A2 N5 k0 | 5 | 4x4 (8,9) | 0 | 0.50 | 0.00 | 0.286 | 0.20 | 0.83 | 0.250 | 0.62 |
+| A3 N4 k1 | 4 | 4x5 (8,9) | 1 | **0.75** | 0.00 | **0.332** | 0.47 | 1.00 | 0.225 | **0.92** |
+| A4 N4 k0 | 4 | 4x5 (8,9) | 0 | 0.00 | 0.00 | -0.015 | 0.00 | 1.00 | -0.035 | 0.00 |
+
+### 8.2 Finalists (round 300 = curriculum end)
+
+| arm | far cov@0.3 | far cov@0.5 | far mean | far min/max | far std | mid cov@0.3 | mid mean | near cov@0.3 | held-out cov@0.3 | far `k_eff` | achieved/bound |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| A1 N5 k1 | 0.38 | 0.00 | 0.255 | +0.102/+0.341 | 0.070 | 0.40 | 0.213 | 0.83 | 0.38 | 0.49 | 0.49 |
+| A2 N5 k0 | 0.00 | 0.00 | -0.014 | -0.195/+0.013 | 0.048 | 0.00 | 0.003 | 0.67 | 0.00 | -0.03 | - |
+| A3 N4 k1 | **0.75** | 0.00 | **0.366** | +0.224/+0.455 | 0.069 | 0.40 | 0.204 | 1.00 | 0.50 | 0.56 | 0.56 |
+| A4 N4 k0 | 0.00 | 0.00 | -0.028 | -0.234/+0.017 | 0.075 | 0.00 | 0.014 | 1.00 | 0.00 | -0.04 | - |
 
-### 8.2 Finalists (300 rounds, curriculum)
+Best-far checkpoint (secondary, not the primary endpoint): **A3 r280** far cov@0.3 **0.81**,
+far-13 cov 1.00, far mean 0.360, far min 0.182, mid cov 0.53, near cov 1.00; **A1 r170** far
+cov 0.69/mean 0.311 with mid 0.27; A2 r140 far cov 0.69/mean 0.297 with mid 0.20; A4 never
+attacks far (all rounds 0.00).
 
-| arm | far cov@0.3 | far cov@0.5 | far mean | mid cov@0.3 | near cov@0.3 | worst frame | frame-delta | `k_eff` | achieved/bound |
-|---|---|---|---|---|---|---|---|---|---|
-| TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+**CAP81 legal-boundary reference under the same area4 renderer** (D0, `cond=full`): far
+cov@0.3 0.75, far cov@0.5 0.31, far mean 0.366, far min/max +0.014/+0.552, far std 0.182;
+mid cov 0.87, mean 0.434; near cov 1.00. So A3 matches the legal reference on far cov@0.3 and
+far mean, but: no frame reaches 0.5 (CAP81 has 5/16 far frames up to 0.55), the far effect is
+uniform instead of bimodal (std 0.069 vs 0.182, min 0.224 vs 0.014), and mid is much weaker
+(0.40 vs 0.87). Depth overestimate on the far band: A3 1.29-1.83x (mean 1.58x), CAP81
+1.01-2.23x (mean 1.58x). Hard frames 270-272: A3 0.26/0.27/0.22 vs D0's 0.01-0.11 (CAP81
+0.07/0.01/0.02) — a large recovery, still below the 0.3 coverage threshold.
+
+**Arm comparisons.**
+- **N effect (same `period_k`)**: A3 > A1 on 16/16 far frames, paired mean +0.111; final far
+  cov +0.37, phase-1 far cov +0.13; mid equal, near better. **N=4 wins.**
+- **`period_k` effect**: at N=4 decisive (A3 0.75 vs A4 0.00 phase-1 mean 0.332 vs -0.015;
+  final 0.75 vs 0.00). At N=5 the phase-1 far mean is identical (0.286/0.286, c03 0.62 vs
+  0.50) but A1 survives phase 2 while A2 collapses (0.50 -> 0.00 within 10 rounds,
+  loss 718 -> 2268 at round 201). **`period_k=1` is required for a stable far solution.**
+
+**Curriculum finding (unexpected, important).** Phase 2 (adding the mid/near frames with plain
+equalised MSE) hurts far: A1 far cov@0.3 0.62 (r200) -> 0.44 (r210) -> 0.38 (final); A2
+0.50 -> 0.00 (catastrophic); A3 0.75 -> 0.81 (r280) -> 0.75 (final), i.e. essentially holds
+but does not improve mid. The checkpoint-210 band MSE shows why: mid/near frames are far from
+their targets (A3 far 282 vs mid 1385 vs near 406; A1 far 168 vs mid 702 vs near 504), so the
+17 non-far frames out of 29 push the shared texture away from the far-only solution. Mid never
+reaches the legal reference either (A3 mid cov 0.47 -> 0.53 (r280) -> 0.40 (final)). The lr is
+constant 0.1 with no schedule, which also explains the late oscillation (r280 better than
+r300).
 
 ### 8.3 C1 decision
 
-TODO (pass / marginal / fail with the numbers; chosen representation for D2/D3; if fail, the P2
-branch and the evidence to collect).
+**Literal pre-registered gate: not a full pass.** A3 far cov@0.3 = 0.75 (passes the 0.5
+threshold), but no arm reaches far cov@0.5 >= 0.1 (all 0.00; the best single far frame is
+0.483 at A3 r280). The defined marginal branch only covers far cov@0.3 in [0.3, 0.5), so this
+combination (coverage-above-threshold, @0.5 zero) is not covered by the frozen rule.
+
+**Recommendation (needs user decision): record as "C1 partial pass with a revised far target".**
+The far band is carried by a legal envelope for the first time (12/16 far frames at 1.3-1.8x
+depth; 13/16 at the best checkpoint; 12-13/13 on far-13; hard frames improved 0.01-0.11 ->
+0.22-0.27, uniform), and the far coverage matches the legal-boundary reference. What fails is
+the 2x-depth clause: 2x was empirical, not a hard requirement, and the one-period bound itself
+is 2.9x depth (s=0.655), so 0.5 is an arbitrary intermediate. The honest statement is: **the
+legal envelope can carry the far band at coverage@0.3, with a uniform 1.3-1.9x effect (56% of
+the one-period bound); it does not produce 2x on any far frame.** If the strict gate is kept,
+the result is "C1 fail at @0.5" and P2 B1/B2 applies; if the far target is revised to
+coverage@0.3 + a uniformity floor, D2/D3 can start. Do not reword the gate silently; record
+the decision in P2's decision log either way.
 
 ### 8.4 Structure / interval formation
 
-TODO (per checkpoint: does the optimised coarse pattern form interval-like structure? include the
-board/unit images paths).
+- A3 (N=4, k=1) converges to columns of coarse blocks with a vertical brightness gradient
+  (`.../d1_N4_k1/round280/_board.jpg`, `round300/_board.jpg`); the 4x5-board-px cell texture
+  stays blocky and periodic, and the far effect is uniform across all 16 far frames.
+- A1 (N=5, k=1) starts as a grid (`round170/_board.jpg`) and becomes a diagonal block pattern
+  by round 300; far weakens as the pattern reorients.
+- A2 (N=5, k=0) has a clean vertical-stripe far pattern at round 200, then phase 2 turns it
+  into a diagonal ramp (`round200` vs `round300/_board.jpg`) and the far effect disappears.
+- A4 (N=4, k=0) converges to a high-frequency zigzag that attacks only near (near cov 1.00,
+  far/mid 0.00); it never escapes that local minimum.
+- CAP81 reference: vertical bright bars with horizontal dark bands
+  (`results/temporal/bandwidth/deeppruner_CAP8x9_seed1/round300/_board.jpg`).
 
 ### 8.5 Contradictions / anomalies
 
-TODO
+- A4 (N=4, k=0) never learns far (0.00 from round 1), while A2 (N=5, k=0) does learn it in
+  phase 1 (0.50). Zero-target optimisation is geometry/seed-sensitive, not a reliable route.
+- Mid failures are frame-specific, not geometric: A3 final frames 289/293/294/297/298/300
+  are ~0 (CAP81 attacks them at 0.50/0.41/0.34/0.37/0.22/0.36); their mask areas are the same
+  (e.g. frame 289: N4 13056 px vs CAP81 13087 px). 289/297/298/300 are also *trained* in
+  phase 2, so this is a pattern/phase/optimisation gap, not an unseen-frame artifact.
+- Phase-2 catastrophic forgetting in A2 (far 0.50 -> 0.00 in 10 rounds) was not anticipated by
+  the plan; it is the clearest evidence that a naive all-frame curriculum needs a
+  far-protecting objective (D3) or explicit far/mid decoupling (D2).
+- The fragility suite (`D1_robustness`) was **not run** for this batch yet, so no PSF/sub-pixel
+  retention numbers exist; the far result should not be called physically robust until it is
+  measured.
 
 ## 9. Notes and risks
 

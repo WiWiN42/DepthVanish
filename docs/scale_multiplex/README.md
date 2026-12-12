@@ -38,7 +38,7 @@ D0  envelope / frontier pre-analysis        (render-only; no training)
 | stage | document | status | gate to the next stage |
 |---|---|---|---|
 | D0 | [`01_D0_scale_frontier.md`](01_D0_scale_frontier.md) | **completed 2026-12-11** (two reproducible runs; canonical `results/temporal/scale_frontier/20261211-151846`) | H1-envelope **not** supported as written; far effect is low-frequency and lives at the legal leaf scale; D1 candidates fixed (cell 4 board px); C1 high risk if P0 finds `c* >= 5.1 board px` |
-| D1 | [`02_D1_legal_envelope.md`](02_D1_legal_envelope.md) | **implementation ready, not run** (fork + launcher committed) | C1 gate: far coverage@0.3 >= 0.5 and @0.5 >= 0.1 (frames 270-285); worst-frame reported only |
+| D1 | [`02_D1_legal_envelope.md`](02_D1_legal_envelope.md) | **run complete** (4 arms x 300 rounds); **C1 partial pass**: far cov@0.3 0.75-0.81, far cov@0.5 0.00; revised far target / next-stage decision pending | C1: far cov@0.3 >= 0.5 and @0.5 >= 0.1 (frames 270-285); worst-frame reported only |
 | D2 | [`03_D2_multiscale_decoupling.md`](03_D2_multiscale_decoupling.md) | planned (only if D1 passes and mid/near is insufficient) | far preserved (>= 0.95 x envelope-only) and mid or worst-frame +0.1 |
 | D3 | [`04_D3_trajectory_objective.md`](04_D3_trajectory_objective.md) | planned | best coverage objective; cross-model numbers reported |
 | D4 | [`05_D4_digital_freeze.md`](05_D4_digital_freeze.md) | planned | n >= 3 seeds; print-ready artefact; legality audit |
