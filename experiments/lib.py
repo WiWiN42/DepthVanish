@@ -321,7 +321,7 @@ def _psf_for_frame(frame, psf):
 
 
 def render_frames(scene: Scene, info, patch_img: torch.Tensor, frame_ids,
-                  area_samples: int = 1, psf=None) -> dict:
+                  area_samples: int = 1, psf=None, shift_px=(0.0, 0.0)) -> dict:
     """Render `patch_img` into the requested frames of the deployed geometry.
 
     Per-frame body of StereoPatchDeployer.render_patch_stereo() (see that method for the steps),
@@ -357,11 +357,11 @@ def render_frames(scene: Scene, info, patch_img: torch.Tensor, frame_ids,
         L, dm = scene.deployer.render_patch_torch(
             st["left"]["rgb"], st["left"]["depth"], patch_img,
             info.all_homographies_left[i] @ info.H_patch_to_left, c_l_i,
-            psf_sigma=psf_l, area_samples=area_samples)
+            psf_sigma=psf_l, shift_px=shift_px, area_samples=area_samples)
         R, _ = scene.deployer.render_patch_torch(
             st["right"]["rgb"], st["right"]["depth"], patch_img,
             info.all_homographies_right[i] @ info.H_patch_to_right, c_r_i,
-            psf_sigma=psf_r, area_samples=area_samples)
+            psf_sigma=psf_r, shift_px=shift_px, area_samples=area_samples)
         out[i] = (L, R, dm)
     return out
 
@@ -430,6 +430,8 @@ def score_board(scene: Scene, info, board01: torch.Tensor, frames, meta: dict,
       quant_levels  printable tones (0/1 off), board space
       gain          float | (lo, hi) uniform illumination gain per frame
       offset        float | (lo, hi) uniform illumination offset per frame
+      shift_px      (dx, dy) fixed sub-pixel translation of the rendered patch, both views
+                    (default (0, 0) = off; D1 robustness probe)
       draw_seed     int seed of the condition sampler (default 0)
 
     When psf/gain/offset are fixed the board renders once for all frames (fast path); when any
@@ -437,7 +439,8 @@ def score_board(scene: Scene, info, board01: torch.Tensor, frames, meta: dict,
     illumination (slow path, used by physical_sim/strict).  Every random draw comes from a
     private numpy Generator, so the global RNG that prepare_deployment used is untouched.
     """
-    cond = dict(area_samples=1, psf=None, quant_levels=0, gain=1.0, offset=0.0, draw_seed=0)
+    cond = dict(area_samples=1, psf=None, quant_levels=0, gain=1.0, offset=0.0,
+                shift_px=(0.0, 0.0), draw_seed=0)
     cond.update(conditions or {})
     rng = np.random.default_rng(int(cond["draw_seed"]))
     frames = list(frames)
@@ -460,7 +463,8 @@ def score_board(scene: Scene, info, board01: torch.Tensor, frames, meta: dict,
                                        offset=draw_scalar(cond["offset"]))
         psf = 0.0 if psf_spec is None else float(psf_spec)
         rendered = render_frames(scene, info, board, frames,
-                                 area_samples=int(cond["area_samples"]), psf=psf)
+                                 area_samples=int(cond["area_samples"]), psf=psf,
+                                 shift_px=cond["shift_px"])
         for i in frames:
             item = rendered.pop(i, None)
             if item is None:
@@ -481,7 +485,7 @@ def score_board(scene: Scene, info, board01: torch.Tensor, frames, meta: dict,
                                              gain=gain, offset=offset)
             rendered = render_frames(scene, info, board_i, [i],
                                      area_samples=int(cond["area_samples"]),
-                                     psf={i: (psf_l, psf_r)})
+                                     psf={i: (psf_l, psf_r)}, shift_px=cond["shift_px"])
             item = rendered.get(i)
             if item is None:
                 continue

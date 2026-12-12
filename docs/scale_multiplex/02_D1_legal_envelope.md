@@ -83,10 +83,11 @@ Secondary/reporting: mid/near coverage@0.3/@0.5; **worst-frame (reported only)**
 273-285 (excludes the three aliasing-hardest frames); per-frame suppression profile; inter-frame
 delta/std; `k_eff`; achieved/bound; structure visualisation at checkpoints.
 
-D1 also reports a **fragility suite** (inference-only): on the final checkpoint, re-render under
-area4 clean, area4 + PSF sigma 0.3/0.6, and sub-pixel shifts (±0.25/±0.5 frame px), and report
-far/mid/near retention. It is a reporting/tie-breaker criterion, not a gate, and does not add
-training-time imaging simulation.
+D1 also reports a **fragility suite** (inference-only) with
+`experiments/probes/d1_robustness.py` (rules frozen in `d1_robustness.SETUP.md`): on the final
+checkpoint, re-render under area4 clean, area4 + PSF sigma 0.3/0.6, and sub-pixel shifts
+(±0.25/±0.5 frame px), and report far/mid/near retention. It is a reporting/tie-breaker criterion,
+not a gate, and does not add training-time imaging simulation.
 
 ## 6. Pre-registered gate (C1)
 
@@ -112,7 +113,9 @@ whether equalisation helps under the coverage-first objective.
 `results/temporal/scale_multiplex/D1/<name>/`: `effect.csv`, `metrics.csv`, `proxies.csv`,
 `grad_norms.csv`, `roundNNN/` with images/depth/masks/board, `log.log`, resolved config.
 A combined analysis file `results/temporal/scale_multiplex/D1/summary.md` is produced after the
-batch (tables + structural visualisations + the fragility suite).
+batch (tables + structural visualisations + the fragility suite). The fragility suite writes to
+`results/temporal/scale_multiplex/D1_robustness/<stamp>/` (`retention.csv`, `check.txt`,
+`retention.png`).
 
 ## 8. Results (fill after the runs)
 
