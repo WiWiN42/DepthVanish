@@ -112,24 +112,30 @@ def discover_runs(d1_dir: Path):
     return runs
 
 
-def load_unit_any(run_dir: Path, rnd: int, unit_hw: tuple) -> np.ndarray:
+def load_unit_any(run_dir: Path, rnd: int) -> np.ndarray:
+    """Load the checkpoint's unit and infer its shape from the file.
+
+    Do NOT infer the shape from the archived config: every run archives its config under the
+    same basename (`deeppruner.py`), and Config.fromfile imports it as a module, so a second
+    load in the same process returns the first cached module (this was the A1 (32,36) vs
+    (32,45) assertion in the first D1_robustness attempt). The unit file is the ground truth.
+    """
     d = run_dir / f"round{rnd:03d}"
     npy = d / "_unit.npy"
     if npy.exists():
         u = np.load(npy)
         u = u.mean(axis=0) if u.ndim == 3 else u
-        assert u.shape == tuple(unit_hw), f"{npy} has shape {u.shape}, expected {unit_hw}"
+        assert u.ndim == 2, f"{npy} has shape {u.shape}, expected a 2-D unit"
         return u.astype(np.float32)
     jpg = d / "_unit.jpg"
     assert jpg.exists(), f"neither _unit.npy nor _unit.jpg in {d}"
     img = cv2.imread(str(jpg), cv2.IMREAD_GRAYSCALE)
-    assert img is not None and img.shape == tuple(unit_hw), \
-        f"bad unit image {jpg}: {None if img is None else img.shape}"
+    assert img is not None and img.ndim == 2, f"bad unit image {jpg}"
     return (img.astype(np.float32) / 255.0 - 0.5)
 
 
-def board_for_run(unit: np.ndarray, unit_hw: tuple) -> torch.Tensor:
-    tiles = (BOARD_HW[0] // unit_hw[0], BOARD_HW[1] // unit_hw[1])
+def board_for_run(unit: np.ndarray) -> torch.Tensor:
+    tiles = (BOARD_HW[0] // unit.shape[0], BOARD_HW[1] // unit.shape[1])
     return board_from_unit(unit, tiles=tiles, board_hw=BOARD_HW)
 
 
@@ -137,9 +143,14 @@ def build_summary(rows, keys=("band",)):
     return summarise(rows, keys=keys)
 
 
-def get_metric(summary, cond, band, key):
-    return next((x[key] for x in summary if x["cond"] == cond and x["band"] == band),
-                float("nan"))
+def get_metric(summary, cond, band, key, subject=None):
+    for x in summary:
+        if x["cond"] != cond or x["band"] != band:
+            continue
+        if subject is not None and x["subject"] != subject:
+            continue
+        return x[key]
+    return float("nan")
 
 
 def main():
@@ -194,15 +205,13 @@ def main():
 
     per_frame, summary = [], []
     for label, run_dir, rnd in runs:
-        run_cfg = load_cfg(run_dir / "deeppruner.py", [])
-        unit_hw = tuple(int(v) for v in run_cfg.patch.unit_size)
-        leaf = tuple(int(v) for v in run_cfg.patch.leaf_size) if run_cfg.patch.leaf_size else None
-        unit = load_unit_any(run_dir, rnd, unit_hw)
-        board = board_for_run(unit, unit_hw)
+        unit = load_unit_any(run_dir, rnd)
+        unit_hw = tuple(int(v) for v in unit.shape)
+        board = board_for_run(unit)
         meta = dict(kind="full", value=None, unit_w_px=int(unit_hw[1]),
                     tiles=[BOARD_HW[0] // unit_hw[0], BOARD_HW[1] // unit_hw[1]],
                     unit_sha256=sha256_array(unit))
-        print(f"\n==> subject {label}  {run_dir}  round={rnd}  unit={unit_hw} leaf={leaf}")
+        print(f"\n==> subject {label}  {run_dir}  round={rnd}  unit={unit_hw}")
         for cond in conditions:
             rows = score_board(scene, info, board, frames, meta,
                                dict(area_samples=args.area_samples, psf=cond["psf"],
@@ -216,8 +225,9 @@ def main():
             per_frame.extend(rows)
             for sm in build_summary(rows, keys=("band",)):
                 summary.append(dict(subject=label, cond=cond["cond"], **sm))
-            print(f"    {cond['cond']:>12s}  far_cov={get_metric(summary, cond['cond'], 'far', 'cover'):.2f}  "
-                  f"far_mean={get_metric(summary, cond['cond'], 'far', 'supp_mean'):+.3f}")
+            print(f"    {cond['cond']:>12s}  "
+                  f"far_cov={get_metric(summary, cond['cond'], 'far', 'cover', subject=label):.2f}  "
+                  f"far_mean={get_metric(summary, cond['cond'], 'far', 'supp_mean', subject=label):+.3f}")
 
     assert per_frame, "no condition produced a measurement"
 
@@ -228,10 +238,10 @@ def main():
             if cond == "clean":
                 continue
             for band in ("far", "mid", "near"):
-                cc = get_metric([x for x in summary if x["subject"] == label], "clean", band, "cover")
-                mc = get_metric([x for x in summary if x["subject"] == label], "clean", band, "supp_mean")
-                cv = get_metric([x for x in summary if x["subject"] == label], cond, band, "cover")
-                mv = get_metric([x for x in summary if x["subject"] == label], cond, band, "supp_mean")
+                cc = get_metric(summary, "clean", "far", "cover", subject=label)
+                mc = get_metric(summary, "clean", "far", "supp_mean", subject=label)
+                cv = get_metric(summary, cond, "far", "cover", subject=label)
+                mv = get_metric(summary, cond, "far", "supp_mean", subject=label)
                 retention.append(dict(subject=label, cond=cond, band=band,
                                       cover_clean=cc, cover= cv,
                                       cover_ratio=float(cv / cc) if cc else float("nan"),
