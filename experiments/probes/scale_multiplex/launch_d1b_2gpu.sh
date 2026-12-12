@@ -35,6 +35,9 @@ MASK="assets/masks/scene18_frame296_som_id5_mask.jpg.png"
 DATA="/data3/luqi/yxing/dataset/Virtual_KITTI2/Scene18/clone"
 
 export CUBLAS_WORKSPACE_CONFIG="${CUBLAS_WORKSPACE_CONFIG:-:4096:8}"
+# Reduce allocator fragmentation on cards that report plenty of free memory but OOM at the
+# checkpoint peak (the pre-fix fork held every clip frame at checkpoint rounds).
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 cd "$REPO"
 mkdir -p "$SAVE/logs"
 

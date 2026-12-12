@@ -620,11 +620,14 @@ for rnd in range(1, cfg.exp.round+1):
     logger.debug(f"[Step 1] Assembled opt_board: shape={opt_board.shape}, range=[{opt_board.min():.4f}, {opt_board.max():.4f}]")
 
     logger.debug("[Step 2] Embedding patch into stereo frames...")
-    # Non-checkpoint rounds only need the frames that can contribute: on those rounds the loop
-    # skips every frame that is not a training frame before touching its image, so rendering the
-    # rest is pure waste (the same argument as E3 item 0c). Checkpoint rounds render the whole
-    # clip because effect.csv/metrics.csv score the complete deployed window.
-    _frames_to_render = None if (rnd % cfg.exp.n_checkpoint == 0) else sorted(grad_frames)
+    # Only the deployed window can ever contribute a row to effect.csv/metrics.csv. On
+    # non-checkpoint rounds render the gradient frames; on checkpoint rounds render the deployed
+    # window (not the whole 339-frame clip). Rendering the whole clip used to hold ~4 GB of
+    # frame tensors and was the peak-memory driver of the D1b OOM on the 35-GB-free cards; the
+    # loop below skips every frame outside the window, so the saved checkpoint images now cover
+    # the window (the effect curve/gif are built from effect.csv and are unchanged).
+    _frames_to_render = sorted(filtered_deploy_range if (rnd % cfg.exp.n_checkpoint == 0)
+                               else grad_frames)
     results_left, results_right, tracked_masks, _deploy_idx_range = board_deployer.render_patch_stereo(
         deployment_info=deployment_info,
         patch_img=opt_board,
@@ -666,6 +669,10 @@ for rnd in range(1, cfg.exp.round+1):
     for i, (imgL, imgR, deploy_mask) in enumerate(zip(results_left, results_right, tracked_masks)):
 
         in_window = i in filtered_deploy_range
+        if not in_window:
+            # Outside the deployed window: never trained, scored, or saved. Its rendered image is
+            # None on non-checkpoint rounds and was never needed on checkpoint rounds either.
+            continue
         trains = i in grad_frames
         if not trains and not is_checkpoint_round:
             # This frame contributes nothing this round: it gives no gradient (outside the window,
