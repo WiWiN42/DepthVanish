@@ -36,7 +36,7 @@ OUTPUT  results/temporal/scale_frontier/<stamp>/
     per_frame.csv  summary.csv  frontier.csv  frontier.png  check.txt  manifest.json
 
 RUN  (GPU box, repository root)
-    CUDA_VISIBLE_DEVICES=<free> python experiments/probes/scale_frontier.py \
+    CUDA_VISIBLE_DEVICES=<free> python experiments/probes/scale_multiplex/scale_frontier.py \
         --cfg src/config/temporal/deeppruner.py --set exp.gpu=0
 """
 

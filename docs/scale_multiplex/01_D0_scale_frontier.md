@@ -53,7 +53,7 @@ Metrics: per-frame `s_i = 1 - mean(pred)/mean(gt)` on the deploy mask; per band
 ```bash
 cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
-nohup env CUDA_VISIBLE_DEVICES=<free> python experiments/probes/scale_frontier.py \
+nohup env CUDA_VISIBLE_DEVICES=<free> python experiments/probes/scale_multiplex/scale_frontier.py \
   --cfg src/config/temporal/deeppruner.py --set exp.gpu=0 \
   > scale_frontier_$(date +%m%d_%H%M).log 2>&1 &
 tail -f scale_frontier_*.log
@@ -71,7 +71,7 @@ Expected cost: 1-2 h (4 subjects x 10 conditions x 37 frames; one deployment pre
 
 ## 5. Pre-registered decision rules
 
-Frozen in `experiments/probes/scale_frontier.SETUP.md` before the run; do not edit after seeing
+Frozen in `experiments/probes/scale_multiplex/scale_frontier.SETUP.md` before the run; do not edit after seeing
 results.
 
 - **C0 sanity** (per subject): `|area4 far mean - archived point-sampled far mean| <= 0.06` and

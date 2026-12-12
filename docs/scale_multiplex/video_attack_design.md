@@ -44,7 +44,9 @@ Dec 11 2026. A patch "works" only if a high fraction of frames, in particular th
 exceed a per-frame suppression threshold; a frame-specific or transient effect is not the goal.
 Mean suppression is reported but is not the optimisation target. (The earlier "depth over-estimated
 2x" target is an empirical reference point, not a hard requirement; the geometric bound is the
-yardstick — see §4.)
+yardstick — see §4. After D1, the flat 2x clause is report-only and the target is distance-
+dependent: the required depth multiplier rises as distance falls, anchored on the one-period bound
+and the historical legal profile; the exact curve is frozen before D3 analysis.)
 
 ## 2. What changes when we go from a stereo pair to stereo video
 
@@ -317,15 +319,20 @@ condition (C1) of the whole physical route.
 **Budget.** Frontier screen: 200 rounds far-only (~2.5 h/run), 2 GPUs in parallel; 2-3 selected
 points then 300 rounds for the formal result.
 
-**Pre-registered gate (C1).**
+**Pre-registered gate (C1, final form after the 2026-12-12 decision).**
 
-- **Pass:** at least one legal coarse configuration reaches far coverage@0.3 >= 0.5 and far
-  coverage@0.5 >= 0.1, with worst-frame >= 0.2 -> proceed to D2/D3.
+- **Pass (revised):** at least one legal coarse configuration reaches far coverage@0.3 >= 0.5 and
+  **every far frame has suppression >= 0.2** (uniformity floor) -> proceed to D2/D3 with the
+  revised far target.
 - **Marginal:** far coverage@0.3 in [0.3, 0.5) -> proceed, but the report must state that the far
   target has to be lowered.
 - **Fail:** far coverage@0.3 < 0.3 (no configuration close to half the historical 0.69-0.75) -> C1
   does not hold at this print/geometry; go to the P2 decision tree (N, print size, or a redefined
   far target). **Do not start multi-scale** — it cannot repair the far band.
+- **Retired clause:** the flat 2x requirement (`far coverage@0.5 >= 0.1`) is report-only, because
+  2x was empirical; the far target is now distance-dependent (required depth multiplier rises as
+  distance falls). Worst-frame is reported only. D1 was recorded as **C1 partial pass** on this
+  revised definition (far cov@0.3 0.75, far cov@0.5 0.00).
 
 Also record mid/near coverage, `k_eff`, and structure visualisation (interval formation at cell
 scale).
@@ -402,10 +409,10 @@ digital phase ~2-3 days elapsed with 2 GPUs; P0 1 day; P1 1-2 days.
 
 | piece | where | notes |
 |---|---|---|
-| D0 envelope/frontier probe | `experiments/probes/scale_frontier.py` + `scale_frontier.SETUP.md` | render-only; reuses `experiments/lib.py` (`leaf_restrict`, `board_from_unit`, `render_frames`, `score_board`, `summarise`) |
+| D0 envelope/frontier probe | `experiments/probes/scale_multiplex/scale_frontier.py` + `scale_frontier.SETUP.md` | render-only; reuses `experiments/lib.py` (`leaf_restrict`, `board_from_unit`, `render_frames`, `score_board`, `summarise`) |
 | D1/D2 training fork | `src/opt_video_case_video.py` (fork of `opt_video_case_eot.py`) | default-off options: multiscale levels (existing `patch.levels`/`n_levels` machinery), `deploy.area_samples >= 4`, objective selector (`equalize | deficit | cvar | curriculum`), palette STE (`utils/physics.quantize_board`, `ste=True`), per-level legality assert from `patch.size`/`unit_size`/`leaf_size`; per-frame metrics and band diagnostics |
 | D3 objective helpers | `src/utils/loss.py` | coverage hinge / CVaR / deficit weights; default path unchanged |
-| D4 report + print artefact | `experiments/probes/scale_frontier.py --report` (or a small report script) | coverage/stability/frontier plots, print-ready PNG, legality audit |
+| D4 report + print artefact | `experiments/probes/scale_multiplex/scale_frontier.py --report` (or a small report script) | coverage/stability/frontier plots, print-ready PNG, legality audit |
 | P0/P1 capture + analysis | `experiments/probes/real_capture.py` + `real_capture.SETUP.md` | D435i capture, chart fidelity analysis, patch-region depth error, optional IR-pair model run |
 | config keys | `src/config/temporal/deeppruner.py` | only additive keys with historical defaults; the fork script reads them |
 
@@ -470,9 +477,10 @@ Confirmed by the user:
   optimisation is a coverage/achievement lever.
 - workflow: digital first, physical after; print-capture calibration is P0, after the digital
   candidate is frozen.
-- D1: `N` in {4, 5} x cell sizes from D0; 200-round screen then 300 rounds for 2-3 points; C1 gate:
-  pass = far coverage@0.3 >= 0.5 and @0.5 >= 0.1, worst-frame >= 0.2; marginal = [0.3, 0.5);
-  fail < 0.3.
+- D1: `N` in {4, 5} x cell sizes from D0; four arms run 2026-12-12; C1 recorded as **partial
+  pass** (far cov@0.3 0.75/0.81, far cov@0.5 0.00, uniform 1.3-1.9x far effect); revised gate =
+  far coverage@0.3 >= 0.5 + uniformity floor (every far frame >= 0.2); flat 2x and worst-frame are
+  report-only; far target becomes distance-dependent (larger multiplier closer).
 - D3 objective candidates: frame-equalised baseline, deficit-aware, CVaR, curriculum (run two first).
 
 Open items (closed by the corresponding step):

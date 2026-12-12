@@ -10,7 +10,10 @@
 Three questions on the selected representation:
 
 1. Which coverage-first objective variant should be used (frame-equalised MSE baseline,
-   deficit-aware reweighting, CVaR/worst-case, curriculum)?
+   deficit-aware reweighting, CVaR/worst-case, curriculum)? The far target is the revised one
+   (D1 2026-12-12): **far coverage@0.3 + uniformity floor, flat 2x report-only, and a
+   distance-dependent depth multiplier that rises as distance falls.** Every objective variant
+   must report the distance-resolved depth-ratio profile, not only band means.
 2. Does frame equalisation still help under the coverage-first objective (or is it a relabel of the
    same mechanism)?
 3. Is the attack DeepPruner-specific? Evaluate the winner on PSMNet / AANet / RAFT-Stereo / STTR
@@ -38,8 +41,10 @@ Outputs under `results/temporal/scale_multiplex/D3/<name>/`.
 
 ## 4. Pre-registered gate
 
-- **Objective winner:** not worse than the frame-equalised baseline on far coverage@0.3 and
-  worst-frame, and better on at least one of {far coverage@0.5, mid coverage@0.3, frame-delta}.
+- **Objective winner:** not worse than the frame-equalised baseline on far coverage@0.3, the
+  far uniformity floor (min far frame >= 0.2), and the far/mid distance-resolved multiplier
+  profile; better on at least one of {mid coverage@0.3, near coverage@0.3, frame-delta, best-far
+  checkpoint stability}. The flat @0.5 number is reported only.
 - **Equalisation:** keep it only if it improves at least one primary metric without lowering far
   coverage@0.3; otherwise drop it and record the ablation.
 - **Transfer:** report numbers; a large drop on other victims triggers a per-victim decision but

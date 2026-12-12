@@ -16,6 +16,9 @@ exp = dict(
     # min_cell_board_px: physical-legality floor. > 0 asserts that the leaf cell is at least
     #   this many board pixels in BOTH dimensions (D1 uses 4.0: 3.1 cm at the reference frame).
     min_cell_board_px=0.0,
+    # phase2_lr: learning rate after the curriculum switches to phase 2 (>0 switches once;
+    #   0 = keep optimizer.lr). D1b far-protected arm uses 0.02 to stop the late oscillation.
+    phase2_lr=0.0,
 )
 
 dataset = dict(
@@ -133,6 +136,10 @@ deploy = dict(
     #   gain_range      (lo, hi) uniform illumination gain drawn per evaluation draw (1,1 = off)
     #   offset_range    (lo, hi) uniform illumination offset per draw (0,0 = off)
     #   render_frames_only  E4 fork: render only the frames that take gradient this round
+    #   phase2_frames  (first, last) D1 fork: gradient frames of curriculum phase 2 (the whole
+    #                  deployed window when (0,0)); e.g. (286,306) trains mid/near only so the
+    #                  far band cannot be forgotten during the all-frame phase
+    phase2_frames=(0, 0),
     patch_scale=1.0,
     area_samples=1,
     psf_sigma=0.0,

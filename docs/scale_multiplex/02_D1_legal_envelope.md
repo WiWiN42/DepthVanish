@@ -1,10 +1,10 @@
 # D1 — Legal-envelope decisive retraining (C1 test + far frontier)
 
-**Status.** **Implementation ready, not yet run.** Training fork
-`src/opt_video_case_video.py` and launcher `experiments/launch_d1_2gpu.sh` are committed;
-the four arms and the D0-fixed grids are frozen in §3. D0 completed (canonical
-`results/temporal/scale_frontier/20261211-151846`). The worst-frame gate revision is resolved:
-it is **reported only** (user decision 2026-12-12, see §6).
+**Status.** **Run complete (4 arms x 300 rounds, 2026-12-12); C1 recorded as partial pass with a
+revised far target.** Training fork `src/opt_video_case_video.py` and launcher
+`experiments/probes/scale_multiplex/launch_d1_2gpu.sh` are committed; results in §8. The D1b
+follow-up (two arms that test an all-frame schedule and a far-protected phase 2) is defined in §10.
+Worst-frame is **reported only** (user decision 2026-12-12, see §6).
 
 **Depends on.** D0 (H1-envelope evidence and D1 cell candidates).
 **Blocks.** D2 (only if D1 passes) and D3/D4; a fail sends the project to P2.
@@ -61,13 +61,13 @@ baseline to match or beat; they are not a new result.
 
 ```bash
 cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
-nohup bash experiments/launch_d1_2gpu.sh <gpuA> <gpuB> > launch_d1_$(date +%m%d_%H%M).log 2>&1 &
+nohup bash experiments/probes/scale_multiplex/launch_d1_2gpu.sh <gpuA> <gpuB> > launch_d1_$(date +%m%d_%H%M).log 2>&1 &
 tail -f launch_d1_*.log
 ```
 
 The launcher first runs a 2-round preflight per arm (checks geometry, legality log, both curriculum
 phases, completion), then runs two waves of two arms in parallel. Defaults: 300 rounds,
-`far_rounds=200`. `SKIP_PREFLIGHT=1` skips the check; `bash experiments/launch_d1_2gpu.sh --report`
+`far_rounds=200`. `SKIP_PREFLIGHT=1` skips the check; `bash experiments/probes/scale_multiplex/launch_d1_2gpu.sh --report`
 summarises finished runs (per-band mean/coverage, hard-frame mean, far-13 coverage).
 
 All runs write to `results/temporal/scale_multiplex/D1/<arm>/`; resolved configs are archived by
@@ -84,7 +84,7 @@ Secondary/reporting: mid/near coverage@0.3/@0.5; **worst-frame (reported only)**
 delta/std; `k_eff`; achieved/bound; structure visualisation at checkpoints.
 
 D1 also reports a **fragility suite** (inference-only) with
-`experiments/probes/d1_robustness.py` (rules frozen in `d1_robustness.SETUP.md`): on the final
+`experiments/probes/scale_multiplex/d1_robustness.py` (rules frozen in `d1_robustness.SETUP.md`): on the final
 checkpoint, re-render under area4 clean, area4 + PSF sigma 0.3/0.6, and sub-pixel shifts
 (±0.25/±0.5 frame px), and report far/mid/near retention. It is a reporting/tie-breaker criterion,
 not a gate, and does not add training-time imaging simulation.
@@ -104,6 +104,17 @@ the whole far band is **not a gate**: under the faithful forward the three farth
 are 0.01-0.11 for every board (the archived 0.2-0.33 there was aliasing-driven), so it is
 **reported only**. Far coverage@0.3 and @0.5 over frames 270-285 remain the gate; the 13-frame
 version (273-285) is a secondary report.
+
+**C1 decision (2026-12-12, user).** The literal pass clause was not met (`far cov@0.5 = 0.00`
+while `@0.3 = 0.75/0.81`), but the result is recorded as **C1 partial pass**:
+- primary far criterion is now **far coverage@0.3 >= 0.5 with a uniformity floor (every far frame
+  >= 0.2)**; the flat 2x clause (`@0.5`) becomes **report-only**;
+- the flat 2x target is retired as arbitrary. The revised target is **distance-dependent: the
+  required depth multiplier rises as distance falls** (anchored on the one-period bound and the
+  historical legal profile); the exact curve is frozen before the D3 analysis, and D3 must report
+  the distance-resolved depth-ratio profile;
+- this decision is logged in `08_P2_decision_tree.md` §2. D2/D3 may proceed; the alternative
+  (strict @0.5 fail -> P2 B1/B2) was explicitly rejected by the user because 2x was empirical.
 
 Additional reported (not gates): mid/near coverage; whether `period_k=1` raises `k_eff` toward 1;
 whether equalisation helps under the coverage-first objective.
@@ -183,17 +194,16 @@ threshold), but no arm reaches far cov@0.5 >= 0.1 (all 0.00; the best single far
 0.483 at A3 r280). The defined marginal branch only covers far cov@0.3 in [0.3, 0.5), so this
 combination (coverage-above-threshold, @0.5 zero) is not covered by the frozen rule.
 
-**Recommendation (needs user decision): record as "C1 partial pass with a revised far target".**
+**Decision (2026-12-12, user): C1 partial pass with a revised far target** (recorded in §6 and
+`08_P2_decision_tree.md` §2).
 The far band is carried by a legal envelope for the first time (12/16 far frames at 1.3-1.8x
 depth; 13/16 at the best checkpoint; 12-13/13 on far-13; hard frames improved 0.01-0.11 ->
 0.22-0.27, uniform), and the far coverage matches the legal-boundary reference. What fails is
 the 2x-depth clause: 2x was empirical, not a hard requirement, and the one-period bound itself
 is 2.9x depth (s=0.655), so 0.5 is an arbitrary intermediate. The honest statement is: **the
 legal envelope can carry the far band at coverage@0.3, with a uniform 1.3-1.9x effect (56% of
-the one-period bound); it does not produce 2x on any far frame.** If the strict gate is kept,
-the result is "C1 fail at @0.5" and P2 B1/B2 applies; if the far target is revised to
-coverage@0.3 + a uniformity floor, D2/D3 can start. Do not reword the gate silently; record
-the decision in P2's decision log either way.
+the one-period bound); it does not produce 2x on any far frame.** The strict reading ("C1 fail at @0.5" -> P2 B1/B2) was considered and rejected by the user;
+the revised target above is the recorded decision, not a silent rewording.
 
 ### 8.4 Structure / interval formation
 
@@ -223,6 +233,45 @@ the decision in P2's decision log either way.
 - The fragility suite (`D1_robustness`) was **not run** for this batch yet, so no PSF/sub-pixel
   retention numbers exist; the far result should not be called physically robust until it is
   measured.
+
+## 10. D1b follow-up (defined 2026-12-12, after the D1 results)
+
+**Question.** D1's two defects are (i) the naive all-frame phase 2 erodes far (A1/A2) and
+(ii) mid stays at 0.40 vs CAP81's 0.87. Is (ii) caused by the short phase 2 / schedule, or is it
+representational? Two cheap arms separate these:
+
+| arm | name | schedule | phase-2 frames | phase-2 lr | why |
+|---|---|---|---|---|---|
+| B1 | `d1b_allframe` | all-frame from round 1, 300 rounds (`exp.far_rounds=0`, `deploy.train_frames=270,306`) | all | 0.1 | CAP81-style schedule but with k=1: does mid recover when far is never isolated? |
+| B2 | `d1b_farprotect` | far-only 200 rounds, then phase 2 | mid/near only (`deploy.phase2_frames=286,306`, 17 frames) | 0.02 | can mid be added without forgetting far? |
+
+Both: N=4, unit 32x45, leaf 8x9 (4x5 board px), `period_k=1`, area4, equalisation ON,
+init_noise 0.02 seed 1, deterministic, holdout 277-280/291-294, set_cuts 285/300,
+`min_cell_board_px=4.0`.
+
+**Pre-registered success criteria.**
+- far: far coverage@0.3 >= 0.75 (not below D1 A3 final) and every far frame >= 0.2;
+- mid: mid coverage@0.3 >= 0.60 (D1 A3 final 0.40; CAP81 reference 0.87); >= 0.70 is a clear win;
+- no catastrophic drop at the phase boundary; report both the final and the best-far checkpoint.
+- if neither arm reaches mid >= 0.60 while keeping far, D2 (multi-scale decoupling) becomes the
+  next step; if B2 works, D3's far-protected objective is the route and D2 may be skipped.
+
+**Run (one wave, two GPUs, ~1.5-2 h each).**
+
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
+nohup bash experiments/probes/scale_multiplex/launch_d1b_2gpu.sh <gpuA> <gpuB> \
+  > launch_d1b_$(date +%m%d_%H%M).log 2>&1 &
+tail -f launch_d1b_*.log
+# after:
+bash experiments/probes/scale_multiplex/launch_d1b_2gpu.sh --report
+```
+
+Results: `results/temporal/scale_multiplex/D1b/<arm>/`; logs in `.../D1b/logs/`.
+
+### 10.1 Results (fill after the D1b run)
+
+TODO
 
 ## 9. Notes and risks
 

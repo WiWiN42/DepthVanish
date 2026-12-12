@@ -15,9 +15,9 @@
 # exp.min_cell_board_px=4.0 (3.1 cm legality floor).
 #
 # Usage:
-#   bash experiments/launch_d1_2gpu.sh <gpuA> <gpuB> [rounds] [far_rounds]
-#   SKIP_PREFLIGHT=1 bash experiments/launch_d1_2gpu.sh 0 1
-#   bash experiments/launch_d1_2gpu.sh --report          # summarise finished runs
+#   bash experiments/probes/scale_multiplex/launch_d1_2gpu.sh <gpuA> <gpuB> [rounds] [far_rounds]
+#   SKIP_PREFLIGHT=1 bash experiments/probes/scale_multiplex/launch_d1_2gpu.sh 0 1
+#   bash experiments/probes/scale_multiplex/launch_d1_2gpu.sh --report          # summarise finished runs
 #
 # Results: results/temporal/scale_multiplex/D1/<arm>/
 # Logs   : results/temporal/scale_multiplex/D1/logs/<arm>.log
@@ -184,7 +184,7 @@ run_wave "$GPU_A" "${ARMS[2]}" "$GPU_B" "${ARMS[3]}"
 cat <<MSG
 
 All four D1 arms finished (or failed -- check the logs). Summarise with:
-  bash experiments/launch_d1_2gpu.sh --report
+  bash experiments/probes/scale_multiplex/launch_d1_2gpu.sh --report
 
 What to look for (pre-registered, docs/scale_multiplex/02_D1_legal_envelope.md):
   * far coverage@0.3 over frames 270-285 (primary) and @0.5; worst-frame is REPORTED ONLY.

@@ -34,7 +34,7 @@ D1 的四个臂是纯数字训练。D0 已经证明远场效果活在相机分�
 
 ```bash
 cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
-CUDA_VISIBLE_DEVICES=<空闲卡> python experiments/probes/d1_robustness.py \
+CUDA_VISIBLE_DEVICES=<空闲卡> python experiments/probes/scale_multiplex/d1_robustness.py \
   --cfg-run results/temporal/scale_multiplex/D1/d1_N5_k1 \
   --frames 270 306
 # 或显式指定手臂/round：

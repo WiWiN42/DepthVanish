@@ -386,9 +386,16 @@ else:
                 "not apply")
 logger.info(f"D1 FORWARD: area_samples={area_samples} "
             f"({'area-integrated' if area_samples > 1 else 'point sampling'})")
+phase2_lr = float(cfg.exp.phase2_lr) if 'phase2_lr' in cfg.exp else 0.0
+assert phase2_lr >= 0.0, f"exp.phase2_lr must be >= 0, got {phase2_lr}"
 if far_rounds:
     logger.info(f"D1 CURRICULUM: rounds 1-{far_rounds} use deploy.train_frames; rounds "
-                f"{far_rounds + 1}-{cfg.exp.round} use the full deployed window minus holdout")
+                f"{far_rounds + 1}-{cfg.exp.round} use deploy.phase2_frames minus holdout")
+    if phase2_lr:
+        logger.info(f"D1 PHASE2 LR: optimizer.lr {cfg.optimizer.lr} -> {phase2_lr} when "
+                    f"phase 2 starts")
+elif phase2_lr:
+    logger.warning(f"exp.phase2_lr={phase2_lr} is ignored because exp.far_rounds=0")
 
 # === Which window frames give gradient, which are held out, how the window is split for reporting ===
 # docs/far_range_experiments/05_batch2_transfer_matrix.md. All three keys default to "off", which
@@ -417,12 +424,23 @@ else:
 grad_frames = _train_pool - holdout_set
 assert grad_frames, "no frame gives gradient: check deploy.train_frames / deploy.holdout_frames"
 # D1 curriculum frame sets: phase 1 = deploy.train_frames minus holdout (far-only), phase 2 =
-# the whole deployed window minus holdout. `grad_frames` is rebound per round below; split_code()
-# reads the current set, so effect.csv labels each checkpoint consistently.
+# deploy.phase2_frames minus holdout (the whole deployed window when phase2_frames=(0,0)).
+# `grad_frames` is rebound per round below; split_code() reads the current set, so effect.csv
+# labels each checkpoint consistently.
 phase1_grad = set(grad_frames)
-phase2_grad = set(filtered_deploy_range) - holdout_set
+_phase2_cfg = _range_cfg('phase2_frames', 2)
+if any(_phase2_cfg):
+    assert _phase2_cfg[0] <= _phase2_cfg[1], f"deploy.phase2_frames {_phase2_cfg} is empty"
+    _phase2_pool = {f for f in filtered_deploy_range
+                    if _phase2_cfg[0] <= f <= _phase2_cfg[1]}
+else:
+    _phase2_pool = set(filtered_deploy_range)
+phase2_grad = _phase2_pool - holdout_set
 if far_rounds:
-    assert phase2_grad, "D1 curriculum phase 2 has no gradient frames"
+    assert phase2_grad, ("D1 curriculum phase 2 has no gradient frames: check "
+                         "deploy.phase2_frames / deploy.holdout_frames")
+    logger.info(f"D1 PHASE2 SET: deploy.phase2_frames={_phase2_cfg} -> "
+                f"{sorted(phase2_grad)} ({len(phase2_grad)} frames) minus holdout")
 
 
 def split_code(i):
@@ -576,6 +594,10 @@ for rnd in range(1, cfg.exp.round+1):
         grad_frames = phase1_grad if _phase == 1 else phase2_grad
         logger.info(f"D1 round phase {_phase}: gradient frames {_runs(grad_frames)} "
                     f"({len(grad_frames)} frames)")
+        if _phase == 2 and phase2_lr and rnd == far_rounds + 1:
+            for _group in unit_optimizer.param_groups:
+                _group['lr'] = phase2_lr
+            logger.info(f"D1 phase 2 learning-rate change: {cfg.optimizer.lr} -> {phase2_lr}")
     else:
         grad_frames = phase1_grad
 

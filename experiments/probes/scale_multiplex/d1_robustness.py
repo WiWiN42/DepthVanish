@@ -28,7 +28,7 @@ OUTPUT  results/temporal/scale_multiplex/D1_robustness/<stamp>/
     per_frame.csv  summary.csv  retention.csv  retention.png  check.txt  manifest.json
 
 RUN  (GPU box, repository root)
-    CUDA_VISIBLE_DEVICES=<free> python experiments/probes/d1_robustness.py \
+    CUDA_VISIBLE_DEVICES=<free> python experiments/probes/scale_multiplex/d1_robustness.py \
         --cfg-run results/temporal/scale_multiplex/D1/d1_N5_k1 --frames 270 306
     # or: --runs A1=results/.../d1_N5_k1:300 A3=results/.../d1_N4_k1:300
 """

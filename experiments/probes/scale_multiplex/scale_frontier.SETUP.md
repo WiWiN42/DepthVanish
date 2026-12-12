@@ -77,7 +77,7 @@ D0 是视频攻击计划（`docs/scale_multiplex/video_attack_design.md` §7）�
 
 ```bash
 cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
-CUDA_VISIBLE_DEVICES=<空闲卡> python experiments/probes/scale_frontier.py \
+CUDA_VISIBLE_DEVICES=<空闲卡> python experiments/probes/scale_multiplex/scale_frontier.py \
   --cfg src/config/temporal/deeppruner.py --set exp.gpu=0
 ```
 可选：`--subjects ... --cells ... --env-cell 2.68 --name <stamp> --sanity-tol 0.06 --skip-plot`。

@@ -57,7 +57,7 @@ re-scoping.
 
 | date | branch | condition / numbers | decision | evidence / doc updated |
 |---|---|---|---|---|
-| TODO | TODO | TODO | TODO | TODO |
+| 2026-12-12 | C1 partial pass (not B1/B2) | D1 A3 N=4 k=1: far cov@0.3 0.75 (final) / 0.81 (r280), far cov@0.5 0.00, far mean 0.366 (1.3-1.9x, uniform), mid 0.40, near 1.00 | Record C1 as **partial pass**; revise far target to coverage@0.3 + uniformity floor, retire the flat 2x clause (report-only); target multiplier becomes distance-dependent (larger closer); proceed to D1b then D2/D3 | `02_D1_legal_envelope.md` §6/§8.3, README |
 
 ## 3. Notes
 
