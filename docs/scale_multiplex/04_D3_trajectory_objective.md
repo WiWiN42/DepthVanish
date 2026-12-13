@@ -1,8 +1,10 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Next stage, plan frozen 2026-12-13.** Runs before D2 by user decision; D2 remains
-planned and follows D3 (it refines the far-optimised envelope for mid/near; see
-[`03_D2_multiscale_decoupling.md`](03_D2_multiscale_decoupling.md)).
+**Status.** **First batch executed 2026-12-13 (code `f68ffdc`); negative schedule finding.**
+The four arms all used cosine lr from round 1, which suppressed the far/mid onset; the batch does
+not test the objectives cleanly and is recorded as a negative result for that schedule. B1
+(constant lr) remains the best legal candidate. Amended D3a/D3b are proposed in §8.4/§9; D2 still
+follows the completed D3 amendment (user decision: D3 before D2, D2 not skipped).
 
 **Depends on.** D1/D1b: the all-frame legal-envelope base B1 (`d1b_allframe`: N=4, leaf 8x9,
 `period_k=1`, all-frame from round 1; final far cov@0.3 0.88, far mean 0.413, mid cov 0.60,
@@ -170,36 +172,98 @@ Outputs: `results/temporal/scale_multiplex/D3/<arm>/`. Four arms, 300 all-frame 
 (~1.5-1.7 h/arm), two waves on 2 GPUs (~3-3.5 h wall); fragility ~10 min; analysis on CPU.
 Total ~3-3.5 GPU-h. Cross-model transfer is deferred.
 
-## 8. Results (fill after the runs)
+## 8. Results (first batch, 2026-12-13)
 
-**Executed by:** TODO
-**Date(s):** TODO
-**git rev:** TODO
+**Executed by:** launcher on the GPU box
+**Date(s):** 2026-12-13, waves 13:54-15:20 and 15:21-16:48
+**git rev:** `f68ffdc` (all four arms completed 300/300 rounds; preflight fixed, no OOM/NaN)
+**Batch config:** all arms = B1 base (N=4, unit 32x45, leaf 8x9, k=1, all-frame, area4) **plus
+cosine lr 0.1 -> 0.01 from round 1**; S baseline, C + coverage weights, T + distance target,
+E equalisation OFF. Checkpoint selection used the frozen rule on training frames only.
 
 ### 8.1 Arm comparison (selected checkpoint per the frozen rule)
 
-| arm | lr | objective | equalise | far c03 | far min | far mean | far c05 | mid c03 | mid mean | near c03 | held c03 | selected round |
+| arm | objective | equalise | selected | far c03 | far min | far mean | far c05 | mid c03 | mid mean | near c03 | held far c03 | verdict |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| B1 reference | const 0.1 | equalized MSE | on | 0.88 | 0.197 | 0.413 | 0.00 | 0.60 | 0.331 | 1.00 | 0.75 | 300 (r210 alt: far 0.81 / mid 0.73) |
-| S `d3_sched` | cosine | equalized MSE | on | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| C `d3_deficit` | cosine | + coverage weights | on | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| T `d3_disttarget` | cosine | distance target | on | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| E `d3_noeq` | cosine | equalized MSE | off | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| B1 reference | equalized MSE, **const lr** | on | r210 | 0.8125 | 0.204 | 0.417 | 0.125 | 0.733 | 0.359 | 1.00 | 1.00 | full-success |
+| S `d3_sched` | equalized MSE, cosine | on | r10 (no feasible) | 0.00 | -0.059 | -0.010 | 0.00 | 0.00 | 0.001 | 0.833 | 0.00 | fail |
+| C `d3_deficit` | + coverage weights, cosine | on | r300 (no feasible) | 0.500 | 0.182 | 0.286 | 0.00 | 0.400 | 0.201 | 1.00 | 0.25 | fail |
+| T `d3_disttarget` | distance target, cosine | on | r10 (no feasible) | 0.00 | -0.056 | -0.008 | 0.00 | 0.00 | -0.001 | 0.833 | 0.00 | fail |
+| E `d3_noeq` | equalized MSE, cosine | off | r10 (no feasible) | 0.00 | -0.018 | -0.007 | 0.00 | 0.00 | -0.002 | 0.667 | 0.00 | fail |
 
-**Stability:** TODO (far/mid coverage range across rounds 200-300; selected-vs-final difference).
+B1 reference final (r300) is also far c03 0.88 / far mean 0.413 / mid c03 0.60, consistent with
+D1b; the selected r210 is the pre-registered rule's result. C is the only arm that escaped the
+plateau at all (far c03 0.22 at r100, 0.50 at r300; best far r150 0.50), but it never reached the
+B1 level and never met the feasibility clause (far min < 0.20 at selection).
 
-**Distance-resolved profile:** TODO (per-frame depth ratio vs distance; compare with c * w/B target).
+### 8.2 Why the batch failed: the schedule hit the onset, not the oscillation
 
-**Cross-model:** deferred (user 2026-12-13).
+This is not an objective result; it is a schedule-design error. S differs from B1 only by cosine
+lr (same equalized path and objective; modulo the D3 code revision/run GPU, which needs the control
+in §8.4). The loss trajectories show the onset failure:
 
-### 8.2 Cross-model transfer
+| round | B1 (const 0.1) loss | S (cosine) loss | S lr |
+|---|---|---|---|
+| 1 | 1057.6 | 1061.5 | 0.1000 |
+| 50 | 1242.4 | 1091.8 | 0.0942 |
+| 100 | **635.1** | 1079.6 | 0.0779 |
+| 150 | **522.2** | 986.3 | 0.0555 |
+| 200 | **436.0** | 981.7 | 0.0329 |
+| 300 | **458.4** | 982.7 | 0.0100 |
+
+B1's far attack forms between rounds 50-150 while the lr is still 0.1; S decays through that
+critical window and never leaves the near-only plateau (far 0.00 for all 300 rounds). C's coverage
+weights increase the far frames' influence enough to partially compensate (it starts escaping
+around r100), and T/E do not escape. So the cosine-from-round-1 schedule killed the onset; the
+late oscillation it was meant to fix (r210 vs r300) never became the binding issue.
+
+**Conclusions.**
+- The four-arm D3 batch is **invalid for the objective comparison**; record only the negative
+  finding that cosine-decay-from-round-1 is incompatible with this attack's onset.
+- **B1 remains the best legal candidate** (far 0.88 / mid 0.60 final; r210 far 0.81 / mid 0.73).
+- Coverage weights (C) and distance target (T) cannot be judged from this batch; C's partial
+  escape is a hint, not a result.
+- The equalisation ablation (E) is likewise confounded.
+
+### 8.3 Distance profile / stability
+
+The selected per-frame files are in `results/temporal/scale_multiplex/D3_analysis/<stamp>/` (local
+analysis with the frozen rule). Stability across rounds 200-300: B1 far range 0.8125-0.875, mid
+range 0.60-0.733; S/T/E far and mid are zero throughout; C far range 0.3125-0.50, mid 0.333-0.533.
+No distance-resolved conclusion is drawn from the confounded batch.
+
+### 8.4 Amendment proposal (D3a/D3b, needs user approval)
+
+**D3a — constant-lr objective comparison (next batch, 4 arms):**
+
+| arm | purpose | lr |
+|---|---|---|
+| `d3a_const` | control / B1 reproduction on the same code+GPU | const 0.1 |
+| `d3a_deficit` | coverage-aware weights | const 0.1 |
+| `d3a_disttarget` | distance-dependent target | const 0.1 |
+| `d3a_noeq` | equalisation OFF | const 0.1 |
+
+Same B1 base, 300 rounds, frozen checkpoint rule. If `d3a_const` reproduces B1 (far c03 >= 0.75,
+far min >= 0.20, mid c03 >= 0.60), the objective comparison is clean; if not, investigate the
+code/GPU/seed difference before interpreting C/T/E. Cost ~3-4 GPU-h (two waves).
+
+**D3b — delayed schedule on the winner (after D3a, 1-2 arms):** keep lr = 0.1 through the onset
+(pre-register e.g. round 150 or 200), then cosine/step decay to 0.01 over the remaining rounds.
+This targets the late oscillation without touching the onset. One arm against the constant-lr
+winner; cost ~1.5 GPU-h. Only after D3a picks the objective/equalisation setting.
+
+Cross-model transfer remains deferred (user 2026-12-13). D2 follows the D3 amendment; its base is
+the D3a/D3b winner.
+
+### 8.5 Cross-model transfer
 
 Deferred by user decision (2026-12-13); not part of this batch.
 
-### 8.3 Decision
+### 8.6 Decision
 
-TODO (objective/schedule/equalisation for D2; whether mid reached 0.70; D2 base recipe; negative
-results to record).
+**First batch: no objective winner; negative schedule result recorded.** B1 remains the reference
+candidate. Proceed only with the D3a amendment above after user approval; do not use C/T/E numbers
+as objective evidence.
 
 ## 9. Notes and risks
 

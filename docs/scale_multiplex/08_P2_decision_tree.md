@@ -57,6 +57,7 @@ re-scoping.
 
 | date | branch | condition / numbers | decision | evidence / doc updated |
 |---|---|---|---|---|
+| 2026-12-13 | D3 schedule confound (not a gate branch) | D3 first batch (cosine from round 1): S far c03 0.00 (loss flat ~1000), C 0.50, T/E 0.00; B1 constant-lr reference far 0.88/mid 0.60, loss drops after r50-100 | Record batch as **invalid for objective comparison**; negative result for cosine-from-round-1. B1 stays best. Propose **D3a** (constant-lr control + C/T/E) and **D3b** (delayed decay after onset); D2 follows the D3 amendment | `04_D3_trajectory_objective.md` §8, README |
 | 2026-12-13 | stage order (not a gate branch) | D1b all-frame N4 k1: far c03 0.88 / far mean 0.413 / mid c03 0.60 (r210: far 0.81, mid 0.73); B2 far-only collapsed in phase 1 at r174 | Run **D3 before D2**; D2 remains planned afterwards (user wants the far-optimised pattern refined for mid/near); D3 = 4 arms: schedule, coverage weights, distance target, equalisation-off; checkpoint rule on training frames only | `04_D3_trajectory_objective.md`, `03_D2_multiscale_decoupling.md`, README |
 | 2026-12-12 | C1 partial pass (not B1/B2) | D1 A3 N=4 k=1: far cov@0.3 0.75 (final) / 0.81 (r280), far cov@0.5 0.00, far mean 0.366 (1.3-1.9x, uniform), mid 0.40, near 1.00 | Record C1 as **partial pass**; revise far target to coverage@0.3 + uniformity floor, retire the flat 2x clause (report-only); target multiplier becomes distance-dependent (larger closer); proceed to D1b then D2/D3 | `02_D1_legal_envelope.md` §6/§8.3, README |
 
