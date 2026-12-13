@@ -1,10 +1,13 @@
-# D2 — Multiscale decoupling (only if D1 passes and the mid/near bands are insufficient)
+# D2 — Multiscale decoupling (approved; runs AFTER D3)
 
-**Status.** Planned. Conditional: starts only after D1 passes the C1 gate **and** D1's envelope-only
-result leaves the mid or near band below what the coverage-first objective requires.
+**Status.** **Approved; scheduled after D3 (user decision 2026-12-13).** D2 is not skipped: D1b
+showed the far band can be carried by a legal single-scale envelope, and the user's premise is that
+a good far pattern should be refinable for the mid/near bands. D3 runs first to hand D2 the
+strongest, most stable envelope/objective; D2 then adds fine levels above it.
 
-**Depends on.** D1 (the legal envelope and its band metrics).
-**Blocks.** D3/D4 (the representation question must be settled before objectives are tuned).
+**Depends on.** D1/D1b envelope (B1 all-frame N=4, k=1) + D3 winner (objective, schedule,
+checkpoint-selection rule).
+**Blocks.** D4.
 
 ## 1. Question
 
@@ -13,9 +16,10 @@ This tests the "coupling/feasibility device" role of multi-scale — it is not a
 
 ## 2. Design
 
-Level 0 = D1's best legal envelope (frozen or at a low learning rate). Add 1-2 finer levels whose
-cell sizes are legal only over the frame ranges where they are meant to contribute. `area_samples=4`;
-coverage-first objective (D1's variant). Three arms:
+Level 0 = the **D3 winner** (single-scale legal envelope; frozen or at a low learning rate). Add 1-2
+finer levels whose cell sizes are legal only over the frame ranges where they are meant to
+contribute. `area_samples=4`; all-frame schedule and objective/schedule selected by D3; the same
+pre-registered checkpoint-selection rule (training frames only). Three arms:
 
 | arm | representation | purpose |
 |---|---|---|
@@ -32,7 +36,7 @@ grids, the palette and the objective.
 
 ```bash
 cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
-# launcher TBD: experiments/launch_d2_2gpu.sh (written after D1 selects the envelope and the if-needed branch)
+# launcher TBD: experiments/probes/scale_multiplex/launch_d2_2gpu.sh (written after D3 selects the envelope/objective)
 ```
 
 300 rounds per arm, 2 GPUs in two batches. Outputs under
@@ -47,8 +51,9 @@ and the full board while auditing; the D0 band tooling is reused for the checkpo
 
 - **B has value** iff `B far coverage@0.3 >= 0.95 x A far coverage@0.3` **and** (B mid coverage
   improves by >= 0.1 **or** B worst-frame improves by >= 0.1 over A).
-- If A already meets the coverage-first target including near/mid, skip D2 and record the decision
-  here (simpler representation wins).
+- Even if A (= D3 winner) already meets the revised far target, D2 remains planned per the user
+  decision: the question is whether fine levels push mid toward the CAP81-like 0.85 without losing
+  far, not whether A is usable. A decision to skip D2 would need an explicit user sign-off.
 - If B loses far relative to A, keep A; multi-scale is not a rescue mechanism for the far band.
 
 ## 6. Outputs
@@ -68,8 +73,8 @@ and the full board while auditing; the D0 band tooling is reused for the checkpo
 | B | multiscale | TODO | TODO | TODO | TODO | TODO | TODO |
 | C | single-scale fine | TODO | TODO | TODO | TODO | TODO | TODO |
 
-**Decision:** TODO (D2 has value / skip D2; chosen representation for D3/D4; if B hurt far, the
-structural evidence for why).
+**Decision:** TODO (D2 has value / not; chosen representation for D4; if B hurt far, the structural
+evidence for why; D2 base recipe = D3 winner + chosen level configuration).
 
 ## 8. Notes and risks
 

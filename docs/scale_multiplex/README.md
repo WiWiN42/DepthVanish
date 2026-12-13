@@ -1,8 +1,10 @@
 # Scale-Multiplexed Patch for Stereo Video — design and stage plan
 
-**Status.** Design frozen (Dec 11 2026). Stage D0 is implemented and not yet run; D1-D4 and
-P0-P2 are planned. This directory is the reference for the whole line: one overview document,
-one document per experimental stage, and no result that was not produced by the stage plan.
+**Status.** Design frozen (Dec 11 2026); stage order updated 2026-12-13: after D1/D1b, **D3 runs
+before D2** (user decision; D2 remains planned after D3). D0/D1/D1b are complete; D3 is the next
+stage (detailed plan frozen); D2/D4 and P0-P2 are planned. This directory is the reference for the
+whole line: one overview document, one document per experimental stage, and no result that was not
+produced by the stage plan.
 
 **Why this directory exists.** The earlier far-range line (`docs/far_range_experiments/`) answered
 "what limits the patch at the far end of a stereo pair". This line answers a different question:
@@ -17,15 +19,20 @@ the execution.
 
 ```
 D0  envelope / frontier pre-analysis        (render-only; no training)
- └─ D1  legal-envelope decisive retraining  (C1 gate: can the legal coarse envelope carry far?)
-     ├─ pass ── D2  multiscale decoupling   (only if near/mid bands are insufficient)
-     │           └─ D3  trajectory objective / stability / cross-model
-     │               └─ D4  digital candidate freeze (n>=3 seeds, print-ready artefact)
-     │                   └─ P0  print-capture calibration
-     │                       └─ P1  physical verification
-     │                           └─ P2  decision tree / iteration
-     └─ fail or marginal ── P2 branch (re-define far target, print size, or N)
+ └─ D1  legal-envelope decisive retraining  (C1 partial pass; D1b all-frame is the base)
+     ├─ pass/partial ── D3  coverage objective / stability / distance target / cross-model
+     │                   └─ D2  multiscale decoupling (refine the far pattern for mid/near)
+     │                       └─ D4  digital candidate freeze (n>=3 seeds, print-ready artefact)
+     │                           └─ P0  print-capture calibration
+     │                               └─ P1  physical verification
+     │                                   └─ P2  decision tree / iteration
+     └─ fail ── P2 branch (re-define far target, print size, or N)
 ```
+
+**Order note (2026-12-13).** D1b showed the mid gap was a training-schedule issue, not a
+single-scale representation limit (all-frame B1: far 0.88 / mid 0.60, vs D1 A3 far 0.75 / mid 0.40).
+D3 therefore runs first to fix objective/stability and hand D2 a stronger envelope; D2 remains
+planned afterwards because the user wants the far-optimised pattern refined for mid/near.
 
 ## Concept notes
 
@@ -38,10 +45,10 @@ D0  envelope / frontier pre-analysis        (render-only; no training)
 | stage | document | status | gate to the next stage |
 |---|---|---|---|
 | D0 | [`01_D0_scale_frontier.md`](01_D0_scale_frontier.md) | **completed 2026-12-11** (two reproducible runs; canonical `results/temporal/scale_frontier/20261211-151846`) | H1-envelope **not** supported as written; far effect is low-frequency and lives at the legal leaf scale; D1 candidates fixed (cell 4 board px); C1 high risk if P0 finds `c* >= 5.1 board px` |
-| D1 | [`02_D1_legal_envelope.md`](02_D1_legal_envelope.md) | **run complete** (D1 4 arms + D1b 2 arms); **C1 partial pass recorded**: D1 far cov@0.3 0.75-0.81; D1b all-frame N4 k1 far 0.88 / mid 0.60 (new best legal candidate, §10.1); D2-skip / D3-next decision pending | C1: far cov@0.3 >= 0.5 + uniformity floor; @0.5 report-only; worst-frame report-only |
-| D2 | [`03_D2_multiscale_decoupling.md`](03_D2_multiscale_decoupling.md) | planned (only if D1 passes and mid/near is insufficient) | far preserved (>= 0.95 x envelope-only) and mid or worst-frame +0.1 |
-| D3 | [`04_D3_trajectory_objective.md`](04_D3_trajectory_objective.md) | planned | best coverage objective; cross-model numbers reported |
-| D4 | [`05_D4_digital_freeze.md`](05_D4_digital_freeze.md) | planned | n >= 3 seeds; print-ready artefact; legality audit |
+| D1 | [`02_D1_legal_envelope.md`](02_D1_legal_envelope.md) | **run complete** (D1 4 arms + D1b 2 arms); **C1 partial pass recorded**: D1 far cov@0.3 0.75-0.81; D1b all-frame N4 k1 far 0.88 / mid 0.60 (new best legal candidate, §10.1); order decision: D3 next | C1: far cov@0.3 >= 0.5 + uniformity floor; @0.5 report-only; worst-frame report-only |
+| D3 | [`04_D3_trajectory_objective.md`](04_D3_trajectory_objective.md) | **next stage; detailed plan frozen 2026-12-13** (four arms: schedule / deficit / distance-target / no-equalisation; pre-registered checkpoint rule) | selected checkpoint far c03 >= 0.75, far min >= 0.20, mid c03 >= 0.70, near c03 >= 0.95 (partial: mid 0.60-0.70) |
+| D2 | [`03_D2_multiscale_decoupling.md`](03_D2_multiscale_decoupling.md) | **approved; scheduled after D3** (user decision 2026-12-13; remains planned) | far preserved (>= 0.95 x envelope-only) and mid or worst-frame +0.1 |
+| D4 | [`05_D4_digital_freeze.md`](05_D4_digital_freeze.md) | planned (after D2, which follows D3) | n >= 3 seeds; print-ready artefact; legality audit |
 | P0 | [`06_P0_print_capture_calibration.md`](06_P0_print_capture_calibration.md) | planned (first physical step, after D4) | measured `r_min`/`K`/`c*`; deployable point on the D1 frontier |
 | P1 | [`07_P1_physical_verification.md`](07_P1_physical_verification.md) | planned (after P0) | digital->physical retention per band |
 | P2 | [`08_P2_decision_tree.md`](08_P2_decision_tree.md) | decision document, invoked on a failed gate | recorded decision + follow-up stage |
@@ -66,10 +73,9 @@ Two reproducible runs (max difference 1.3e-5). Key findings, detail in
 - **near** is content-free (all conditions 0.83-1.00 coverage); **mid** needs fine detail for the
   full-resolution boards but not for the leaf-trained ones (CAP81/FAR1 envelope mid 0.87/0.67), so
   D2 may not be needed if the legal coarse board keeps CAP81-like behaviour.
-- **Gate revision request (needs user decision)**: far frames 270-272 are 0.01-0.11 for every board
-  under the faithful forward (their archived 0.2-0.33 was aliasing), so the pre-registered C1
-  `worst-frame >= 0.2` over the whole far band is unreachable; propose worst-frame over frames
-  273-285 or reporting it without the gate.
+- **Gate revision (resolved)**: far frames 270-272 are 0.01-0.11 for every board under the faithful
+  forward (their archived 0.2-0.33 was aliasing), so worst-frame is reported only; the flat 2x
+  clause became report-only after D1 (see §8.3 and the P2 decision log).
 
 ## Fixed settings (all stages)
 

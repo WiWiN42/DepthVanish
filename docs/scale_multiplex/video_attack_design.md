@@ -200,8 +200,9 @@ envelope intact while a single printed board serves the whole trajectory.
 
 **Why it is testable in two cheap steps.** (i) The envelope hypothesis is checkable without training
 by frequency-band decomposition of existing boards (D0); (ii) a prospective retraining batch (D1)
-first asks whether the legal envelope alone can carry far, and only then (D2) whether fine levels add
-mid/near value.
+first asks whether the legal envelope alone can carry far; after that, D3 tunes the objective/
+schedule/checkpoint on the single-scale winner, and only then (D2) does the fine-level refinement add
+mid/near value on top of the far-optimised pattern.
 
 ## 6. Design hypothesis H2: coverage-first video objective
 
@@ -322,8 +323,8 @@ points then 300 rounds for the formal result.
 **Pre-registered gate (C1, final form after the 2026-12-12 decision).**
 
 - **Pass (revised):** at least one legal coarse configuration reaches far coverage@0.3 >= 0.5 and
-  **every far frame has suppression >= 0.2** (uniformity floor) -> proceed to D2/D3 with the
-  revised far target.
+  **every far frame has suppression >= 0.2** (uniformity floor) -> proceed to **D3 first**, then D2
+  with the revised far target.
 - **Marginal:** far coverage@0.3 in [0.3, 0.5) -> proceed, but the report must state that the far
   target has to be lowered.
 - **Fail:** far coverage@0.3 < 0.3 (no configuration close to half the historical 0.69-0.75) -> C1
@@ -337,28 +338,35 @@ points then 300 rounds for the formal result.
 Also record mid/near coverage, `k_eff`, and structure visualisation (interval formation at cell
 scale).
 
-### D2 — multiscale decoupling (only if D1 shows the mid/near bands are insufficient)
+### D2 — multiscale decoupling (approved; runs after D3)
 
-**Question.** Does adding fine levels above the legal envelope recover mid/near without losing far
-(verifying the "coupling device" role, not a far-enhancement role)?
+**Question.** Does adding fine levels above the far-optimised legal envelope recover mid/near
+without losing far (verifying the "coupling device" role, not a far-enhancement role)?
 
-**Design.** Level 0 = D1's best legal envelope (frozen or low learning rate); add 1-2 finer levels
-(only where their cell size is legal for their frame range); `area_samples=4`; coverage-first
-objective. Three arms: A = envelope-only (D1 winner), B = multiscale, C = single-scale fine
-(EQDP-style, digital ceiling / physical counterexample).
+**Design.** Level 0 = the **D3 winner** (single-scale legal envelope, frozen or low learning rate);
+add 1-2 finer levels (only where their cell size is legal for their frame range); `area_samples=4`;
+all-frame schedule and objective/schedule selected by D3; same checkpoint-selection rule. Three arms:
+A = envelope-only (D3 winner), B = multiscale, C = single-scale fine (EQDP-style, digital ceiling /
+physical counterexample). D2 remains planned even if A is already usable (user decision 2026-12-13):
+the question is whether refinement pushes mid toward CAP81-like ~0.85 without losing far.
 
 **Gate.** B keeps far coverage@0.3 >= 0.95 x A, and improves mid coverage or worst-frame by >= 0.1
 over A -> multiscale has value; otherwise keep A (simpler).
 
-### D3 — trajectory objective, stability, equalisation ablation, cross-model
+### D3 — coverage objective, stability, distance target, cross-model (runs before D2)
 
-**Question.** Which coverage-first objective to use; does frame equalisation still help; is the
-attack only DeepPruner-specific?
+**Question.** On the single-scale all-frame winner (B1: N=4, k=1, far 0.88 / mid 0.60), can
+objective + lr schedule + pre-registered checkpoint selection lift mid toward 0.70+ without losing
+far, and can a distance-dependent target close the mid gap? Does frame equalisation still help under
+the all-frame schedule?
 
-**Design.** On the selected representation, compare with paired runs (2 GPUs): (a) frame-equalised
-MSE (baseline), (b) deficit-aware reweighting, (c) CVaR/worst-case, (d) curriculum. Gate: the winner
-is not worse than the baseline on far coverage@0.3 and worst-frame, and better on at least one.
-Then evaluate the winner on PSMNet/AANet/RAFT-Stereo/STTR (no retraining; transfer check).
+**Design.** Four arms on the B1 base: S = baseline objective + cosine lr (0.1 -> 0.01); C = S +
+coverage-aware per-frame weights (far threshold 0.30, mid 0.50, near 0.60); T = S + distance-
+dependent target `s_target = c_band * w/B` with c = 0.60 far / 0.75 mid / 1.00 near; E = S with
+equalisation OFF. Primary endpoint uses a frozen checkpoint-selection rule on training frames only
+(feasible: far c03 >= 0.75 and far min >= 0.20; then maximize mid c03; held-out never used for
+selection). Then evaluate the winner on PSMNet/AANet/RAFT-Stereo/STTR (no retraining). Full detail:
+`04_D3_trajectory_objective.md`.
 
 ### D4 — digital candidate freeze
 
@@ -402,8 +410,9 @@ Then evaluate the winner on PSMNet/AANet/RAFT-Stereo/STTR (no retraining; transf
 - physical retention good but digital far low -> accept the coverage-first target and use P0's
   coarser/clearer point.
 
-**Costs.** D0 1-2 h; D1 screen + formal ~10-12 GPU-h; D2 ~8 GPU-h; D3 ~8 GPU-h; D4 ~8-10 GPU-h;
-digital phase ~2-3 days elapsed with 2 GPUs; P0 1 day; P1 1-2 days.
+**Costs.** D0 1-2 h; D1 + D1b ~10 GPU-h; D3 ~4-5 GPU-h (4 arms x 300 all-frame rounds on 2 GPUs,
+plus cross-model/fragility); D2 ~8 GPU-h; D4 ~8-10 GPU-h; digital phase ~2-3 days elapsed with 2
+GPUs; P0 1 day; P1 1-2 days.
 
 ## 8. Implementation map (what will be built)
 
@@ -455,13 +464,15 @@ lives in this directory (`01_D0...`-`08_P2...`).
 5. **Historical priors are hypotheses.** Every design decision that leans on historical data
    (N=4 better, 6x7 retains half, equalisation helps, ...) gets a prospective test or is marked as
    unverified in the SETUP.
-6. **One change at a time.** D2 isolates representation (A vs B); objective and equalisation
-   ablations come after the representation question is answered.
+6. **One change at a time.** D3 isolates schedule (S), coverage weights (C), distance target (T) and
+   equalisation (E) on the single-scale base; D2 then isolates representation (A vs B), starting
+   from the D3 winner. Do not combine C+T in the first batch.
 7. **Sampling rule** (`../reproducibility_calibration.md`): binary questions n=1; graded questions
    n>=3 seeds. Single-frame/single-seed differences of one or two frames are not evidence.
 8. **Multi-scale is not a far-enhancement device.** It is a coupling/feasibility device. The far
    ceiling levers are `N`/`w/B`, print size (parked), print-camera fidelity, and the `k` target. If
-   D1 shows the legal envelope cannot carry far, stop and go to P2; do not start D2.
+   D1 shows the legal envelope cannot carry far, stop and go to P2. D3 runs before D2; D2 refines a
+   working far pattern for mid/near and is still planned (user decision 2026-12-13).
 9. **Digital first.** No imaging simulation stands in for P0; the digital phase parameterises
    deployability by cell size and reports the frontier curve for P0 to map onto.
 
@@ -481,7 +492,11 @@ Confirmed by the user:
   pass** (far cov@0.3 0.75/0.81, far cov@0.5 0.00, uniform 1.3-1.9x far effect); revised gate =
   far coverage@0.3 >= 0.5 + uniformity floor (every far frame >= 0.2); flat 2x and worst-frame are
   report-only; far target becomes distance-dependent (larger multiplier closer).
-- D3 objective candidates: frame-equalised baseline, deficit-aware, CVaR, curriculum (run two first).
+- **Stage order (user, 2026-12-13):** after D1/D1b, run **D3 before D2**; D2 remains planned
+  afterwards (refine the far-optimised pattern for mid/near).
+- D3 arms (frozen 2026-12-13): S = baseline + cosine lr; C = S + coverage-aware weights; T = S +
+  distance-dependent target (0.60/0.75/1.00 of `w/B` far/mid/near); E = S with equalisation OFF;
+  checkpoint selection on training frames only (far floor, then max mid).
 
 Open items (closed by the corresponding step):
 

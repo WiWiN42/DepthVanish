@@ -7,7 +7,8 @@ follow-up (two arms that test an all-frame schedule and a far-protected phase 2)
 Worst-frame is **reported only** (user decision 2026-12-12, see §6).
 
 **Depends on.** D0 (H1-envelope evidence and D1 cell candidates).
-**Blocks.** D2 (only if D1 passes) and D3/D4; a fail sends the project to P2.
+**Blocks.** D3 (next; objective/stability), then D2 (representation, approved after D3), then D4;
+a fail sends the project to P2.
 
 ## 1. Question
 
@@ -92,7 +93,8 @@ not a gate, and does not add training-time imaging simulation.
 ## 6. Pre-registered gate (C1)
 
 - **Pass:** at least one legal coarse configuration reaches far coverage@0.3 >= 0.5 and far
-  coverage@0.5 >= 0.1, with worst-frame >= 0.2 -> proceed to D2/D3.
+  coverage@0.5 >= 0.1, with worst-frame >= 0.2 -> proceed to D3, then D2 (order updated
+  2026-12-13).
 - **Marginal:** far coverage@0.3 in [0.3, 0.5) -> proceed, but the report must state that the far
   target has to be lowered.
 - **Fail:** far coverage@0.3 < 0.3 (no configuration close to half the historical 0.69-0.75) ->
@@ -113,8 +115,9 @@ while `@0.3 = 0.75/0.81`), but the result is recorded as **C1 partial pass**:
   required depth multiplier rises as distance falls** (anchored on the one-period bound and the
   historical legal profile); the exact curve is frozen before the D3 analysis, and D3 must report
   the distance-resolved depth-ratio profile;
-- this decision is logged in `08_P2_decision_tree.md` §2. D2/D3 may proceed; the alternative
-  (strict @0.5 fail -> P2 B1/B2) was explicitly rejected by the user because 2x was empirical.
+- this decision is logged in `08_P2_decision_tree.md` §2. D3 proceeds first, then D2 (order updated
+  2026-12-13); the alternative (strict @0.5 fail -> P2 B1/B2) was explicitly rejected by the user
+  because 2x was empirical.
 
 Additional reported (not gates): mid/near coverage; whether `period_k=1` raises `k_eff` toward 1;
 whether equalisation helps under the coverage-first objective.
@@ -341,14 +344,14 @@ far from later gradients cannot repair a far structure that has already been los
   it simultaneously improves far (+0.13 c03, +0.047 mean vs D1 A3) and mid (+0.20 c03), while
   keeping near/held-out.
 - The mid gap (0.60 vs CAP81 0.87) was a schedule/optimisation effect, not a representation
-  limit at this resolution; **D2 multi-scale is not yet justified** and should be skipped unless
-  D3 cannot push mid above ~0.70 while keeping far >= 0.75/min >= 0.2 (needs user confirmation,
-  because the planned order had D2 before D3).
-- D3 should start from B1's all-frame N4 k1 recipe and test (i) coverage-aware / deficit-aware
-  weighting to protect far and lift mid, (ii) an lr schedule or best-checkpoint rule to stop the
-  r210/r300 oscillation, with the revised distance-dependent far target.
+  limit at this resolution; **D2 is postponed, not skipped** (user decision 2026-12-13). The order
+  is now **D3 -> D2 -> D4**: D3 fixes objective/schedule/checkpoint selection on B1's single-scale
+  base and hands D2 the strongest envelope; D2 then refines that far-optimised pattern for mid/near.
+- D3 starts from B1's all-frame N4 k1 recipe with four arms (baseline+cosine schedule, coverage-
+  aware weights, distance-dependent target, equalisation off) and a pre-registered checkpoint rule
+  (training frames only); full plan in [`04_D3_trajectory_objective.md`](04_D3_trajectory_objective.md).
 - D4 must include multiple seeds: far-only showed a collapse draw at round 174 (B2), so the
-  all-frame schedule's stability has to be measured, not assumed.
+  all-frame schedule's stability has to be measured, not assumed. D4 follows D2.
 - A fragility run on B1 (final and r210) is also worth doing, analogous to D1_robustness.
 
 ## 9. Notes and risks

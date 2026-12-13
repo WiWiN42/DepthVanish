@@ -1,8 +1,8 @@
 # D4 — Digital candidate freeze
 
-**Status.** Planned. Starts after D3 selects the objective and settings.
+**Status.** Planned. Starts after D2 (which follows D3).
 
-**Depends on.** D1/D2 representation + D3 objective.
+**Depends on.** D3 objective/schedule + D2 representation.
 **Blocks.** P0 (the print-capture calibration needs the print-ready artefact and the frontier
 candidates).
 
@@ -21,9 +21,9 @@ Freeze the digital candidate that P0/P1 will evaluate physically:
 
 | item | value |
 |---|---|
-| configuration | D1/D2 representation + D3 objective/equalisation |
+| configuration | D2 representation + D3 objective/schedule/equalisation |
 | seeds | 3 (deterministic seeds with different `patch.init_seed`; same config otherwise) |
-| rounds | 300 (or the curriculum schedule used in D3) |
+| rounds | 300 (all-frame schedule from D3) |
 | artefact | board PNG, K=2 (first) or K=3; cells per D1; 128x181 board px |
 | legality audit | per band: which cell size is legal at which distance; where the far envelope comes from |
 
