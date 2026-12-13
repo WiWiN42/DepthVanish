@@ -695,6 +695,7 @@ for rnd in range(1, cfg.exp.round+1):
     grad_records = []  # (frame, gt_disp_px, patch_area_px, mse, grad_norm), only when log_grad_norm
     effect_rows = []   # (frame, gt_disp, pred_disp, gt_disp_eroded, pred_disp_eroded)
 
+    board_grad_sum = None
     if equalize_frames:
         # Accumulator for the round's data-term gradient, held at the opt_board boundary
         # rather than at _unit so each frame's branch can be freed independently and the
@@ -813,20 +814,6 @@ for rnd in range(1, cfg.exp.round+1):
                 # accumulated gradient is bit-for-bit what it would have been without this call.
                 # Taken on mse_loss alone, not the combined loss: ent/tv are identical on every
                 # frame, so including them would add a constant offset and mask the imbalance.
-                if log_grad_norm and not equalize_frames:
-                    # Standalone probe, summed path only. retain_graph=True so the real
-                    # loss.backward() below is unaffected. The equalized path records the
-                    # same numbers from the gradient it already computes, at no extra cost.
-                    g_data, = torch.autograd.grad(mse_loss, opt_board, retain_graph=True)
-                    grad_records.append((
-                        i,
-                        gt_scale.sqrt().item(),   # mean GT disparity over the patch, px
-                        int(deploy_mask.sum()),
-                        mse_loss.item(),
-                        float(g_data.norm()),
-                    ))
-                    del g_data
-
                 # mse_loss = disparity_ratio_loss(perturb_disp, gt_disp_fitted, target_ratio=0.5, mask=deploy_mask)
 
                 # NOTE frame-wise attack effect effort NOTE
@@ -858,21 +845,20 @@ for rnd in range(1, cfg.exp.round+1):
                     round_losses.append(loss_value)
                     logger.debug(f"[Frame {i:03d}] MSE: {mse_loss.item():.6f}, reg (once/round): {reg_value:.6f}, |g|: {g_norm:.4e}")
                 else:
-                    ent_loss = entropy_loss(opt_board)
-                    tv_loss = total_variation_loss(opt_board)
-
-                    # overall loss
-                    loss = mse_loss + cfg.model.loss.alpha * ent_loss + cfg.model.loss.gamma * tv_loss
-                    # + cfg.model.loss.beta*consis_loss + cfg.model.loss.delta*frequency_loss(opt_mask)
-
-                    logger.debug(f"[Frame {i:03d}] Loss breakdown - MSE: {mse_loss:.6f}, Entropy: {ent_loss:.6f}, TV: {tv_loss:.6f}, Total: {loss:.6f}")
-
-                    logger.debug(f"[Frame {i:03d}] Backpropagating gradient...")
-                    # board_grad = autograd.grad(loss, opt_board)[0]
-                    loss.backward()
-                    round_losses.append(loss.item())
-                    # unit_optimizer.step()
-                    # board_manager._unit.data = lp_projection(board_manager._unit.data, 0.5, 'inf')
+                    # Summed path: accumulate the data-term gradient at the opt_board boundary
+                    # and traverse the shared trunk once after the loop. The historical
+                    # per-frame loss.backward() cannot work with another frame: every frame
+                    # builds a loss on the same opt_board, and the first backward frees the
+                    # shared trunk graph, so the second frame dies with "backward through the
+                    # graph a second time" (this is the D3 d3_noeq preflight failure).
+                    g_data, = torch.autograd.grad(mse_loss, opt_board)
+                    board_grad_sum += g_data
+                    if log_grad_norm:
+                        grad_records.append((i, gt_scale.sqrt().item(), int(deploy_mask.sum()),
+                                             mse_loss.item(), float(g_data.norm())))
+                    del g_data
+                    round_losses.append(mse_loss.item())
+                    logger.debug(f"[Frame {i:03d}] MSE: {mse_loss.item():.6f} (summed path)")
 
                 d1, epe = cal_metric(perturb_disp.cpu(), gt_disp_fitted, deploy_mask)
                 d1_error.append(d1)
@@ -1140,6 +1126,19 @@ for rnd in range(1, cfg.exp.round+1):
                     f"|g_tv|={float(g_tv.norm()):.4e} (gamma={cfg.model.loss.gamma}, "
                     f"data/tv={_dn / (float(g_tv.norm()) + 1e-12):.1f})")
         del g_reg, g_ent, g_tv
+    elif not equalize_frames:
+        # Same arithmetic as the historical summed path, but the shared trunk is traversed
+        # exactly once: sum of per-frame data gradients + the regularisers counted once.
+        ent_term = cfg.model.loss.alpha * entropy_loss(opt_board)
+        tv_term = cfg.model.loss.gamma * total_variation_loss(opt_board)
+        g_ent, = torch.autograd.grad(ent_term, opt_board, retain_graph=True)
+        g_tv, = torch.autograd.grad(tv_term, opt_board)
+        g_reg = g_ent + g_tv
+        opt_board.backward(gradient=board_grad_sum + g_reg)
+        logger.info(f"[Round {rnd:03d}] summed: |data grad|={float(board_grad_sum.norm()):.4e}, "
+                    f"|g_ent|={float(g_ent.norm()):.4e}, |g_tv|={float(g_tv.norm()):.4e}, "
+                    f"data:reg ratio={float(board_grad_sum.norm()) / (float(g_reg.norm()) + 1e-12):.1f}")
+        del g_reg, g_ent, g_tv
 
     # # Step optimizer once after accumulating gradients from all frames
     unit_optimizer.step()
@@ -1153,6 +1152,8 @@ for rnd in range(1, cfg.exp.round+1):
     del results_left, results_right, tracked_masks, opt_board
     if equalize_frames:
         del board_grad, board_grad_raw, reg_loss, ent_term, tv_term
+    elif board_grad_sum is not None:
+        del board_grad_sum
     torch.cuda.empty_cache()
 
     logger.debug("[Step 4] Computing average results for this video clip...")
