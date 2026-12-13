@@ -716,6 +716,10 @@ for rnd in range(1, cfg.exp.round+1):
         tv_term = cfg.model.loss.gamma * total_variation_loss(opt_board)
         reg_loss = ent_term + tv_term
         reg_value = reg_loss.item()
+    else:
+        # Non-equalised summed path: accumulate the plain per-frame data gradients at the
+        # opt_board boundary, then traverse the shared trunk once after the loop.
+        board_grad_sum = torch.zeros_like(opt_board)
 
     unit_optimizer.zero_grad()
     is_checkpoint_round = (rnd % cfg.exp.n_checkpoint == 0)
