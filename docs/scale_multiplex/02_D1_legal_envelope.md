@@ -304,9 +304,52 @@ bash experiments/probes/scale_multiplex/launch_d1b_2gpu.sh --report
 
 Results: `results/temporal/scale_multiplex/D1b/<arm>/`; logs in `.../D1b/logs/`.
 
-### 10.1 Results (fill after the D1b run)
+### 10.1 Results (filled 2026-12-13)
 
-TODO
+Both arms completed 300/300 rounds; no OOM (the checkpoint-render fix reduced the peak; the
+first D1b attempt after the fix died only on a launcher log-string assertion, not CUDA).
+
+| arm | schedule | far c03 | far c05 | far mean | far min | mid c03 | near c03 | held c03 |
+|---|---|---|---|---|---|---|---|---|
+| B1 `d1b_allframe` | all-frame from round 1, 300 rounds | **0.88** | 0.00 | **0.413** | 0.197 | **0.60** | 1.00 | **0.75** |
+| B2 `d1b_farprotect` | far-only 200 + mid/near-only phase 2, lr 0.02 | 0.12 | 0.00 | 0.093 | -0.015 | 0.33 | 1.00 | 0.12 |
+
+**B1 (all-frame) is the new best legal candidate.** It beats D1 A3 final on every band:
+far mean +0.047 (B1 better on 15/16 far frames), far c03 0.88 vs 0.75, mid c03 0.60 vs 0.40
+(mid mean 0.331 vs 0.204), near mean 0.647 vs 0.591, held-out c03 0.75 vs 0.50. Far per-frame:
+14/16 frames pass at 0.3 (271=0.20 and 272=0.25 fail; 270=0.33 passes), **far-13 c03 = 1.00**,
+hard 270-272 mean 0.258, `k_eff` 0.63 (D1 A3 0.56; CAP81 0.70), mean depth ratio 1.70x
+(range 1.25-1.99x). It is more uniform than CAP81 (min 0.197 vs 0.014) and has higher far
+coverage/mean than CAP81 (0.88/0.413 vs 0.75/0.366), but CAP81 still has the 2x tail
+(c05 0.31 vs 0.00) and much better mid (0.87 vs 0.60). Against the D1b success criteria:
+far c03 >= 0.75 yes; every far frame >= 0.2 **no by 0.003** (0.197); mid c03 >= 0.60 yes
+(exactly); no catastrophic drop. Lr is still constant 0.1: the late checkpoints oscillate
+(r210: far 0.81/0.417, far c05 0.12, min 0.204, mid 0.73; r300: far 0.88/0.413, c05 0, mid 0.60).
+The final checkpoint is the pre-registered primary; the best-balanced checkpoint is r210, and
+the final-vs-r210 choice must not be made silently.
+
+**B2 failed before its intervention took effect.** Phase 1 far-only collapsed at round 174
+(loss 213 -> 368 -> 493 -> 541; far c03 0.88 at r170 -> 0.00 at r180), i.e. **before** the
+mid/near-only phase 2 started at round 201. The phase-2 (mid/near only, lr 0.02) then trained
+mid/near but could not restore far (final far 0.12; mid 0.33). So B2 is not evidence against
+far-protected phase 2; it is evidence that **long far-only training at lr 0.1 is unstable**
+(D1 A3 A3 was a surviving draw; B2 is a collapse draw of the same schedule) and that excluding
+far from later gradients cannot repair a far structure that has already been lost.
+
+**Conclusions for the next stage.**
+- The all-frame-from-start schedule, not the far-only curriculum, is the right base for D3/D4:
+  it simultaneously improves far (+0.13 c03, +0.047 mean vs D1 A3) and mid (+0.20 c03), while
+  keeping near/held-out.
+- The mid gap (0.60 vs CAP81 0.87) was a schedule/optimisation effect, not a representation
+  limit at this resolution; **D2 multi-scale is not yet justified** and should be skipped unless
+  D3 cannot push mid above ~0.70 while keeping far >= 0.75/min >= 0.2 (needs user confirmation,
+  because the planned order had D2 before D3).
+- D3 should start from B1's all-frame N4 k1 recipe and test (i) coverage-aware / deficit-aware
+  weighting to protect far and lift mid, (ii) an lr schedule or best-checkpoint rule to stop the
+  r210/r300 oscillation, with the revised distance-dependent far target.
+- D4 must include multiple seeds: far-only showed a collapse draw at round 174 (B2), so the
+  all-frame schedule's stability has to be measured, not assumed.
+- A fragility run on B1 (final and r210) is also worth doing, analogous to D1_robustness.
 
 ## 9. Notes and risks
 
