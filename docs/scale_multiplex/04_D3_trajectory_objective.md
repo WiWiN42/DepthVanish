@@ -1,10 +1,11 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **First batch executed 2026-12-13 (code `f68ffdc`); negative schedule finding.**
-The four arms all used cosine lr from round 1, which suppressed the far/mid onset; the batch does
-not test the objectives cleanly and is recorded as a negative result for that schedule. B1
-(constant lr) remains the best legal candidate. Amended D3a/D3b are proposed in §8.4/§9; D2 still
-follows the completed D3 amendment (user decision: D3 before D2, D2 not skipped).
+**Status.** **D3a approved and implemented (2026-12-13, runs next); D3b after D3a.**
+First batch (`f68ffdc`, cosine from round 1) is a negative schedule finding: lr decay hit the
+far/mid onset, so it is not an objective comparison. B1 (constant lr) remains the best legal
+candidate. D3a fixes the training intensity for a clean objective comparison; D3b (delayed decay
+after onset) runs only after D3a picks the winner. D2 still follows the completed D3 amendment
+(user decision: D3 before D2, D2 not skipped).
 
 **Depends on.** D1/D1b: the all-frame legal-envelope base B1 (`d1b_allframe`: N=4, leaf 8x9,
 `period_k=1`, all-frame from round 1; final far cov@0.3 0.88, far mean 0.413, mid cov 0.60,
@@ -232,7 +233,7 @@ analysis with the frozen rule). Stability across rounds 200-300: B1 far range 0.
 range 0.60-0.733; S/T/E far and mid are zero throughout; C far range 0.3125-0.50, mid 0.333-0.533.
 No distance-resolved conclusion is drawn from the confounded batch.
 
-### 8.4 Amendment proposal (D3a/D3b, needs user approval)
+### 8.4 Amendment (D3a: constant-lr comparison; approved 2026-12-13)
 
 **D3a — constant-lr objective comparison (next batch, 4 arms):**
 
@@ -246,6 +247,21 @@ No distance-resolved conclusion is drawn from the confounded batch.
 Same B1 base, 300 rounds, frozen checkpoint rule. If `d3a_const` reproduces B1 (far c03 >= 0.75,
 far min >= 0.20, mid c03 >= 0.60), the objective comparison is clean; if not, investigate the
 code/GPU/seed difference before interpreting C/T/E. Cost ~3-4 GPU-h (two waves).
+
+**Implemented launcher:** `experiments/probes/scale_multiplex/launch_d3a_2gpu.sh`
+(two waves: `d3a_const` + `d3a_deficit`, then `d3a_disttarget` + `d3a_noeq`; 2-round preflight
+each, checks constant-lr/geometry/legality/weights/target/equalisation-off logs).
+
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
+mkdir -p results/temporal/scale_multiplex/D3a/logs
+nohup bash experiments/probes/scale_multiplex/launch_d3a_2gpu.sh <gpuA> <gpuB> \
+  > results/temporal/scale_multiplex/D3a/logs/launch_d3a.log 2>&1 &
+```
+
+After the batch: `bash .../launch_d3a_2gpu.sh --report` and
+`python experiments/probes/scale_multiplex/d3_analyze.py --d3-dir results/temporal/scale_multiplex/D3a`
+(auto-includes B1 as reference).
 
 **D3b — delayed schedule on the winner (after D3a, 1-2 arms):** keep lr = 0.1 through the onset
 (pre-register e.g. round 150 or 200), then cosine/step decay to 0.01 over the remaining rounds.
@@ -262,8 +278,8 @@ Deferred by user decision (2026-12-13); not part of this batch.
 ### 8.6 Decision
 
 **First batch: no objective winner; negative schedule result recorded.** B1 remains the reference
-candidate. Proceed only with the D3a amendment above after user approval; do not use C/T/E numbers
-as objective evidence.
+candidate. **User approved D3a on 2026-12-13**; do not use the first-batch C/T/E numbers as objective
+evidence. After D3a, D3b (delayed decay) will be frozen and run on the winner.
 
 ## 9. Notes and risks
 
