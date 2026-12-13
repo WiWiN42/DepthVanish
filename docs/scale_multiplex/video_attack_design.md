@@ -365,8 +365,8 @@ coverage-aware per-frame weights (far threshold 0.30, mid 0.50, near 0.60); T = 
 dependent target `s_target = c_band * w/B` with c = 0.60 far / 0.75 mid / 1.00 near; E = S with
 equalisation OFF. Primary endpoint uses a frozen checkpoint-selection rule on training frames only
 (feasible: far c03 >= 0.75 and far min >= 0.20; then maximize mid c03; held-out never used for
-selection). Then evaluate the winner on PSMNet/AANet/RAFT-Stereo/STTR (no retraining). Full detail:
-`04_D3_trajectory_objective.md`.
+selection). Cross-model transfer (PSMNet/AANet/RAFT-Stereo/STTR) is deferred by user decision
+(2026-12-13) and is not part of this batch. Full detail: `04_D3_trajectory_objective.md`.
 
 ### D4 — digital candidate freeze
 

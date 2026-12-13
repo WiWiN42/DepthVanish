@@ -20,7 +20,7 @@ the execution.
 ```
 D0  envelope / frontier pre-analysis        (render-only; no training)
  └─ D1  legal-envelope decisive retraining  (C1 partial pass; D1b all-frame is the base)
-     ├─ pass/partial ── D3  coverage objective / stability / distance target / cross-model
+     ├─ pass/partial ── D3  coverage objective / stability / distance target
      │                   └─ D2  multiscale decoupling (refine the far pattern for mid/near)
      │                       └─ D4  digital candidate freeze (n>=3 seeds, print-ready artefact)
      │                           └─ P0  print-capture calibration
@@ -46,7 +46,7 @@ planned afterwards because the user wants the far-optimised pattern refined for 
 |---|---|---|---|
 | D0 | [`01_D0_scale_frontier.md`](01_D0_scale_frontier.md) | **completed 2026-12-11** (two reproducible runs; canonical `results/temporal/scale_frontier/20261211-151846`) | H1-envelope **not** supported as written; far effect is low-frequency and lives at the legal leaf scale; D1 candidates fixed (cell 4 board px); C1 high risk if P0 finds `c* >= 5.1 board px` |
 | D1 | [`02_D1_legal_envelope.md`](02_D1_legal_envelope.md) | **run complete** (D1 4 arms + D1b 2 arms); **C1 partial pass recorded**: D1 far cov@0.3 0.75-0.81; D1b all-frame N4 k1 far 0.88 / mid 0.60 (new best legal candidate, §10.1); order decision: D3 next | C1: far cov@0.3 >= 0.5 + uniformity floor; @0.5 report-only; worst-frame report-only |
-| D3 | [`04_D3_trajectory_objective.md`](04_D3_trajectory_objective.md) | **next stage; detailed plan frozen 2026-12-13** (four arms: schedule / deficit / distance-target / no-equalisation; pre-registered checkpoint rule) | selected checkpoint far c03 >= 0.75, far min >= 0.20, mid c03 >= 0.70, near c03 >= 0.95 (partial: mid 0.60-0.70) |
+| D3 | [`04_D3_trajectory_objective.md`](04_D3_trajectory_objective.md) | **next stage; detailed plan frozen 2026-12-13** (four arms: schedule / deficit / distance-target / no-equalisation; pre-registered checkpoint rule; cross-model transfer deferred by user) | selected checkpoint far c03 >= 0.75, far min >= 0.20, mid c03 >= 0.70, near c03 >= 0.95 (partial: mid 0.60-0.70) |
 | D2 | [`03_D2_multiscale_decoupling.md`](03_D2_multiscale_decoupling.md) | **approved; scheduled after D3** (user decision 2026-12-13; remains planned) | far preserved (>= 0.95 x envelope-only) and mid or worst-frame +0.1 |
 | D4 | [`05_D4_digital_freeze.md`](05_D4_digital_freeze.md) | planned (after D2, which follows D3) | n >= 3 seeds; print-ready artefact; legality audit |
 | P0 | [`06_P0_print_capture_calibration.md`](06_P0_print_capture_calibration.md) | planned (first physical step, after D4) | measured `r_min`/`K`/`c*`; deployable point on the D1 frontier |

@@ -113,8 +113,7 @@ achieved/bound (bound `w/B=0.655`), depth ratio per band and per distance, frame
 stability across checkpoints 200-300 (range/std of far and mid coverage), checkpoint trajectory,
 board/unit visualisations, legality audit.
 
-Cross-model (winner, inference only): PSMNet / AANet / RAFT-Stereo / STTR; per-band
-coverage@0.3/@0.5 and D1/EPE where the repo's protocol supports it.
+Cross-model transfer: deferred (user 2026-12-13); not run in this batch.
 
 Fragility suite (winner): rerun `experiments/probes/scale_multiplex/d1_robustness.py` on the selected
 checkpoint (PSF 0.3/0.6, +/-0.25 px shifts), as in D1 §8.6.
@@ -136,8 +135,7 @@ checkpoint (PSF 0.3/0.6, +/-0.25 px shifts), as in D1 §8.6.
   record a negative result for this target curve.
 - **Equalisation:** keep ON unless E is at least as good on far and mid; record the ablation either
   way. If E is better, D2 inherits the OFF setting.
-- **Cross-model:** report numbers; a large drop triggers a per-victim decision (not a block for D2/D4
-  in this round; D3 does not retrain other victims).
+- **Cross-model:** deferred (user 2026-12-13); not part of this batch.
 - **D2 remains planned** regardless of the D3 outcome (user decision); D3 supplies its base
   representation/objective/schedule and its selected checkpoint rule.
 
@@ -152,7 +150,7 @@ checkpoint (PSF 0.3/0.6, +/-0.25 px shifts), as in D1 §8.6.
   * `exp.dist_target` (0 = off) + `exp.dist_target_c_far/mid/near` (fractions of `w/B`); target
     per frame computed from the fitted GT disparity;
   * `exp.equalize_frames` already exists.
-- Analysis: `experiments/probes/d3_analyze.py` — checkpoint selection on training frames, per-band
+- Analysis: `experiments/probes/scale_multiplex/d3_analyze.py` — checkpoint selection on training frames, per-band
   tables, per-distance depth-ratio profile, checkpoint trajectories, board visualisations, comparison
   with B1/CAP81.
 - Launcher: `experiments/probes/scale_multiplex/launch_d3_2gpu.sh` — 2-round preflight per arm
@@ -169,8 +167,8 @@ nohup bash experiments/probes/scale_multiplex/launch_d3_2gpu.sh <gpuA> <gpuB> \
 ```
 
 Outputs: `results/temporal/scale_multiplex/D3/<arm>/`. Four arms, 300 all-frame rounds each
-(~1.5-1.7 h/arm), two waves on 2 GPUs (~3-3.5 h wall); cross-model inference ~1 h; fragility
-~10 min; analysis on CPU. Total ~4-5 GPU-h.
+(~1.5-1.7 h/arm), two waves on 2 GPUs (~3-3.5 h wall); fragility ~10 min; analysis on CPU.
+Total ~3-3.5 GPU-h. Cross-model transfer is deferred.
 
 ## 8. Results (fill after the runs)
 
@@ -192,14 +190,11 @@ Outputs: `results/temporal/scale_multiplex/D3/<arm>/`. Four arms, 300 all-frame 
 
 **Distance-resolved profile:** TODO (per-frame depth ratio vs distance; compare with c * w/B target).
 
-### 8.2 Cross-model transfer (winner, inference only)
+**Cross-model:** deferred (user 2026-12-13).
 
-| victim | far c03 | far c05 | mid c03 | near c03 | D1 | EPE |
-|---|---|---|---|---|---|---|
-| PSMNet | TODO | TODO | TODO | TODO | TODO | TODO |
-| AANet | TODO | TODO | TODO | TODO | TODO | TODO |
-| RAFT-Stereo | TODO | TODO | TODO | TODO | TODO | TODO |
-| STTR | TODO | TODO | TODO | TODO | TODO | TODO |
+### 8.2 Cross-model transfer
+
+Deferred by user decision (2026-12-13); not part of this batch.
 
 ### 8.3 Decision
 
@@ -216,3 +211,4 @@ results to record).
 - One change at a time: S isolates schedule; C/T add one objective change each; E isolates
   equalisation. Do not combine C and T in the first batch; a combined follow-up (D3b) is allowed only
   if both individually show a gain.
+- Cross-model transfer is deliberately out of scope for this batch (user decision 2026-12-13).

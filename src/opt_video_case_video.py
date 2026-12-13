@@ -581,11 +581,64 @@ if equalize_frames:
 else:
     logger.info("Per-frame gradient equalization disabled (plain gradient sum, historical behaviour)")
 
+# --- D3 options (all default off; historical path unchanged) -------------------------------
+lr_schedule = str(cfg.exp.lr_schedule) if 'lr_schedule' in cfg.exp else 'const'
+lr_final = float(cfg.exp.lr_final) if 'lr_final' in cfg.exp else 0.01
+assert lr_schedule in ('const', 'cosine'), f"exp.lr_schedule must be const|cosine, got {lr_schedule}"
+coverage_weight = float(cfg.exp.coverage_weight) if 'coverage_weight' in cfg.exp else 0.0
+coverage_tau_far = float(cfg.exp.coverage_tau_far) if 'coverage_tau_far' in cfg.exp else 0.30
+coverage_tau_mid = float(cfg.exp.coverage_tau_mid) if 'coverage_tau_mid' in cfg.exp else 0.50
+coverage_tau_near = float(cfg.exp.coverage_tau_near) if 'coverage_tau_near' in cfg.exp else 0.60
+coverage_lambda = float(cfg.exp.coverage_lambda) if 'coverage_lambda' in cfg.exp else 2.0
+coverage_wmax = float(cfg.exp.coverage_wmax) if 'coverage_wmax' in cfg.exp else 3.0
+dist_target = int(cfg.exp.dist_target) if 'dist_target' in cfg.exp else 0
+dist_c_far = float(cfg.exp.dist_target_c_far) if 'dist_target_c_far' in cfg.exp else 0.60
+dist_c_mid = float(cfg.exp.dist_target_c_mid) if 'dist_target_c_mid' in cfg.exp else 0.75
+dist_c_near = float(cfg.exp.dist_target_c_near) if 'dist_target_c_near' in cfg.exp else 1.00
+assert coverage_weight >= 0.0 and coverage_lambda >= 0.0 and coverage_wmax >= 1.0
+assert dist_target in (0, 1), f"exp.dist_target must be 0|1, got {dist_target}"
+w_over_b = unit_width * z_ref / focal_baseline
+if lr_schedule == 'cosine':
+    lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        unit_optimizer, T_max=int(cfg.exp.round), eta_min=lr_final)
+    logger.info(f"D3 LR SCHEDULE: cosine (lr {cfg.optimizer.lr} -> {lr_final} over "
+                f"{cfg.exp.round} rounds)")
+else:
+    lr_scheduler = None
+    logger.info("D3 LR SCHEDULE: const (historical)")
+if coverage_weight:
+    logger.info(f"D3 COVERAGE WEIGHTS: lambda={coverage_lambda}, cap={coverage_wmax}, "
+                f"tau far/mid/near={coverage_tau_far}/{coverage_tau_mid}/{coverage_tau_near} "
+                f"(equalised path only)")
+if dist_target:
+    logger.info(f"D3 DIST TARGET: w/B={w_over_b:.4f}, c far/mid/near="
+                f"{dist_c_far}/{dist_c_mid}/{dist_c_near} -> s_target far/mid/near="
+                f"{dist_c_far * w_over_b:.3f}/{dist_c_mid * w_over_b:.3f}/"
+                f"{dist_c_near * w_over_b:.3f} (overrides period_k)")
+
+
+def _d3_band(frame: int):
+    if not any(set_cuts):
+        return None
+    return 'far' if frame <= set_cuts[0] else ('mid' if frame <= set_cuts[1] else 'near')
+
+
+def _d3_coverage_weight(frame: int, supp: float) -> float:
+    band = _d3_band(frame)
+    tau = {'far': coverage_tau_far, 'mid': coverage_tau_mid,
+           'near': coverage_tau_near}.get(band)
+    if tau is None or tau <= 0:
+        return 1.0
+    deficit = max(0.0, min(1.0, (tau - supp) / tau))
+    return min(coverage_wmax, 1.0 + coverage_lambda * deficit)
+
 
 for rnd in range(1, cfg.exp.round+1):
     logger.info("=" * 60)
     logger.info(f"Round {rnd:03d}/{cfg.exp.round:03d}")
     logger.info("=" * 60)
+    if lr_schedule != 'const':
+        logger.info(f"D3 lr={unit_optimizer.param_groups[0]['lr']:.6g} ({lr_schedule})")
 
     # D1 curriculum: pick the gradient frames for this round. With far_rounds=0 this is the
     # historical deploy.train_frames set; otherwise phase 1 is far-only, phase 2 is the window.
@@ -729,7 +782,15 @@ for rnd in range(1, cfg.exp.round+1):
                 # original losses. Moved below the ground-truth fit (it used to come first) only
                 # because the period-locked target needs the fitted disparity; the arithmetic is
                 # unchanged, so period_k=0 is bit-identical to the multiscale script.
-                if period_k > 0:
+                if dist_target:
+                    # D3 distance-dependent target: ask for s_target = c_band * (w/B), i.e.
+                    # pred_target = gt * (1 - s_target), with c rising toward near.
+                    _band = _d3_band(i)
+                    _c = {'far': dist_c_far, 'mid': dist_c_mid, 'near': dist_c_near}.get(_band, 0.0)
+                    _s_target = _c * w_over_b
+                    period_target = (gt_disp_fitted * (1.0 - _s_target)).clamp_min(0.0).to(perturb_disp.device)
+                    mse_loss = regional_mean_square_error(perturb_disp, gt_disp=period_target, mask=deploy_mask)
+                elif period_k > 0:
                     # One tile is u_px image pixels wide in this frame; u_px = unit_w * z_ref / Z
                     # and Z = f*B / disparity, so u_px = unit_w * z_ref * disparity / (f*B).
                     # Clamped at 0 because a network cannot predict a negative disparity.
@@ -781,6 +842,11 @@ for rnd in range(1, cfg.exp.round+1):
                     # ratio reweighting) on top of scale correction. Kept at 1.0 = uniform, so
                     # that the two concerns stay separately tunable rather than entangled.
                     frame_weight = 1.0
+                    if coverage_weight > 0.0 and np.any(deploy_mask):
+                        _mean_pred = float(perturb_disp[deploy_mask].detach().mean())
+                        _mean_gt = float(gt_disp_fitted[deploy_mask].mean())
+                        _supp = 1.0 - _mean_pred / (_mean_gt + 1e-9)
+                        frame_weight = _d3_coverage_weight(i, _supp)
                     board_grad += frame_weight * g_data / (g_norm + 1e-12)
                     board_grad_raw += g_data
                     del g_data
@@ -1077,6 +1143,8 @@ for rnd in range(1, cfg.exp.round+1):
 
     # # Step optimizer once after accumulating gradients from all frames
     unit_optimizer.step()
+    if lr_scheduler is not None:
+        lr_scheduler.step()
     # Clamps every texture leaf. The mixture logits are left alone -- they are pre-softmax
     # and unbounded, and convexity already keeps the assembled unit inside the same box.
     board_manager.clamp_units(0.5)
