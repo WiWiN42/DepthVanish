@@ -1,11 +1,12 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **D3a approved and implemented (2026-12-13, runs next); D3b after D3a.**
-First batch (`f68ffdc`, cosine from round 1) is a negative schedule finding: lr decay hit the
-far/mid onset, so it is not an objective comparison. B1 (constant lr) remains the best legal
-candidate. D3a fixes the training intensity for a clean objective comparison; D3b (delayed decay
-after onset) runs only after D3a picks the winner. D2 still follows the completed D3 amendment
-(user decision: D3 before D2, D2 not skipped).
+**Status.** **D3a executed (2026-12-13/14); control gate FAILED -> stop and investigate
+reproducibility before any objective/schedule comparison.** The `d3a_const` control (same B1
+config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
+for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
+therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
+seed/reproducibility screen and a stabilised recipe exist; D2 still follows the completed D3
+amendment (D3 before D2, D2 not skipped).
 
 **Depends on.** D1/D1b: the all-frame legal-envelope base B1 (`d1b_allframe`: N=4, leaf 8x9,
 `period_k=1`, all-frame from round 1; final far cov@0.3 0.88, far mean 0.413, mid cov 0.60,
@@ -277,9 +278,50 @@ Deferred by user decision (2026-12-13); not part of this batch.
 
 ### 8.6 Decision
 
-**First batch: no objective winner; negative schedule result recorded.** B1 remains the reference
-candidate. **User approved D3a on 2026-12-13**; do not use the first-batch C/T/E numbers as objective
-evidence. After D3a, D3b (delayed decay) will be frozen and run on the winner.
+**First batch: no objective winner; D3a control also failed -> reproducibility problem.**
+B1's .88 is a single lucky draw, not a stable baseline. Do not use any D3 objective numbers yet.
+Proceed with the seed/reproducibility screen (P2 B5) and recipe stabilisation before repeating D3a;
+D3b waits for a stable control. D2 still follows the completed D3 amendment.
+
+### 8.7 D3a execution — control gate failed (2026-12-13/14)
+
+Four constant-lr arms were run with the frozen base (300 rounds, same holdout/selection rule);
+all completed without crash.
+
+| arm | selected | far c03 | far min | far mean | mid c03 | near c03 | feasible | verdict |
+|---|---|---|---|---|---|---|---|---|
+| B1 reference | r210 | 0.8125 | 0.204 | 0.417 | 0.733 | 1.00 | yes | full-success |
+| `d3a_const` | r10 (fallback) | 0.00 | -0.011 | -0.005 | 0.00 | 0.833 | no | fail |
+| `d3a_deficit` | r10 (fallback) | 0.00 | -0.015 | -0.005 | 0.00 | 0.667 | no | fail |
+| `d3a_disttarget` | r190 (fallback) | 0.620 | 0.156 | 0.300 | 0.270 | 1.00 | no | fail |
+| `d3a_noeq` | r10 (fallback) | 0.00 | -0.018 | -0.008 | 0.00 | 0.833 | no | fail |
+
+**The control failed, so C/T/E cannot be interpreted.** `d3a_const` is the same B1 recipe
+(constant 0.1, all-frame, area4, same seed, same GPU class); the deployment masks are identical
+(round-270 mask area 3479 px in both runs), yet the first-round mean loss is 1043.4 vs B1's 1057.6
+and the trajectories diverge immediately. This is the run-to-run nondeterminism documented in the
+training script: the victim's forward/backward has non-deterministic kernels even with
+`torch.use_deterministic_algorithms(warn_only=True)`, and the optimization is chaotic enough that a
+sub-percent difference decides whether the far basin is found. B1's .88 is therefore **one lucky
+draw, not a reproducible baseline**; the earlier "cosine killed the onset" explanation was
+one-sided (constant lr can fail too).
+
+`d3a_disttarget` is the only arm that partially escaped (far c03 .62 at r190, best-far .62), but it
+never met the far-min floor (0.156 < 0.20) and its stability is poor (far range .31-.625). It is a
+hint, not an objective result.
+
+**Decision:** invoke the P2 seed-instability branch (B5). Before D3a objectives or D3b schedule can
+be interpreted:
+
+1. run a **seed/reproducibility screen** of the B1 constant-lr recipe: n>=3 seeds (e.g. init_seed
+   1/2/3) plus at least one same-seed repeat (because same-seed runs can diverge); 2 GPUs, ~3-4 h;
+   report far/mid/near coverage distribution and success count;
+2. if the far attack is bimodal/low-probability, stabilise the recipe (lower lr, longer training,
+   warmup/clipping, or multi-restart with the frozen checkpoint rule; deterministic deployment cache
+   if feasible) before re-running the D3a objectives;
+3. only then re-run D3a and, after a winner, D3b.
+
+Cross-model transfer remains deferred (user 2026-12-13).
 
 ## 9. Notes and risks
 

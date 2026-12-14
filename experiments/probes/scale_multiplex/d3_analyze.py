@@ -148,7 +148,7 @@ def analyze_run(label, run_dir: Path):
 
 def discover(default_dir: Path):
     runs = []
-    for d in sorted(default_dir.glob("d3_*")):
+    for d in sorted(default_dir.glob("d3*")):
         if d.is_dir() and (d / "effect.csv").exists():
             runs.append((d.name, d))
     return runs
@@ -180,7 +180,7 @@ def main():
     else:
         runs = discover(Path(args.d3_dir))
         if not runs:
-            ap.error(f"no finished d3_* runs under {args.d3_dir}; pass --runs")
+            ap.error(f"no finished d3*/d3a* runs under {args.d3_dir}; pass --runs")
     if args.include_b1_reference and B1_DIR.is_dir() and (B1_DIR / "effect.csv").exists():
         runs = [("B1_reference", B1_DIR)] + runs
 
