@@ -1,7 +1,7 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **D3a executed (2026-12-13/14); control gate FAILED -> stop and investigate
-reproducibility before any objective/schedule comparison.** The `d3a_const` control (same B1
+**Status.** **D3a executed (2026-12-13/14); control gate FAILED -> D3s reproducibility screen
+implemented/running next.** The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -322,6 +322,50 @@ be interpreted:
 3. only then re-run D3a and, after a winner, D3b.
 
 Cross-model transfer remains deferred (user 2026-12-13).
+
+### 8.8 D3s — seed/reproducibility screen (approved 2026-12-14)
+
+**Why.** D3a's control failed despite identical config/deployment; before any objective or
+schedule comparison we need the distribution of the B1 constant-lr recipe, not another single run.
+
+**Runs (4 GPUs, one parallel wave, ~1.5 h):**
+
+| arm | config | purpose |
+|---|---|---|
+| `d3s_seed1_a` | seed 1, GPU A (same GPU class as B1) | reference / near-repeat of B1 |
+| `d3s_seed1_b` | seed 1, GPU B | same-config repeat: do two identical runs agree? |
+| `d3s_seed2` | `patch.init_seed=2` | seed variance |
+| `d3s_seed3` | `patch.init_seed=3` | seed variance |
+
+All four: B1 base (N=4, unit 32x45, leaf 8x9, k=1, all-frame, area4, constant lr 0.1,
+300 rounds, holdout 277-280/291-294), frozen checkpoint rule.
+
+**Launcher:** `experiments/probes/scale_multiplex/launch_d3s_4gpu.sh`
+
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
+mkdir -p results/temporal/scale_multiplex/D3s/logs
+nohup bash experiments/probes/scale_multiplex/launch_d3s_4gpu.sh 0 4 6 7 \
+  > results/temporal/scale_multiplex/D3s/logs/launch_d3s.log 2>&1 &
+```
+
+After the wave:
+
+```bash
+bash experiments/probes/scale_multiplex/launch_d3s_4gpu.sh --report
+python experiments/probes/scale_multiplex/d3_analyze.py --d3-dir results/temporal/scale_multiplex/D3s
+```
+
+**Pre-registered reading.** Success per run = selected checkpoint far c03 >= 0.75, far min >= 0.20,
+mid c03 >= 0.60. If `d3s_seed1_a` and `d3s_seed1_b` disagree, the pipeline is not run-to-run
+deterministic; if the success count is low (0-1/4), the far attack is bimodal. In both cases the next
+step is recipe stabilisation (lower lr/longer training, warmup/clip, or multi-restart with the frozen
+selection rule) before D3a objectives or D3b. If >=3/4 succeed, the objective comparison can resume
+directly. D3b and D2 wait for this outcome.
+
+### 8.9 D3s results (fill after the run)
+
+TODO
 
 ## 9. Notes and risks
 
