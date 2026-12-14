@@ -1,7 +1,8 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **D3a executed (2026-12-13/14); control gate FAILED -> D3s reproducibility screen
-implemented/running next.** The `d3a_const` control (same B1
+**Status.** **D3s reproducibility screen executed 2026-12-14: 0/4 runs reproduced B1.** B1's far
+.88 is a low-probability/lucky draw; same-seed runs diverge; all objective/schedule comparisons are
+blocked. P2 B5 recipe stabilisation is now the next step; D3a/D3b and D2 wait for a stable baseline. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -363,7 +364,43 @@ step is recipe stabilisation (lower lr/longer training, warmup/clip, or multi-re
 selection rule) before D3a objectives or D3b. If >=3/4 succeed, the objective comparison can resume
 directly. D3b and D2 wait for this outcome.
 
-### 8.9 D3s results (fill after the run)
+### 8.9 D3s results — reproducibility screen (2026-12-14)
+
+Four GPUs, one parallel wave, 300 rounds each, `git=e048c8f`; all completed, no crash. Frozen
+checkpoint rule (training frames only) applied.
+
+| run | seed | selected | far c03 | far min | far mean | mid c03 | near c03 | feasible | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| B1 reference | 1 | r210 | 0.8125 | 0.204 | 0.417 | 0.733 | 1.00 | yes | full-success |
+| `d3s_seed1_a` | 1 | r10 fallback | 0.00 | -0.015 | -0.007 | 0.00 | 0.67 | no | fail |
+| `d3s_seed1_b` | 1 | r10 fallback | 0.00 | -0.015 | -0.007 | 0.00 | 0.83 | no | fail |
+| `d3s_seed2` | 2 | r10 fallback | 0.00 | -0.027 | -0.006 | 0.00 | 0.83 | no | fail |
+| `d3s_seed3` | 3 | r10 fallback | 0.00 | -0.022 | -0.006 | 0.00 | 0.83 | no | fail |
+
+**0/4 runs reproduced B1**, including the same-seed repeat (both seed-1 runs failed, and their
+per-frame far/mid patterns still differ: seed1a far min -0.009 vs seed1b -0.208, near mean .534 vs
+.568). The first-round losses are 1066.5 / 1081.1 / 1095.6 / 1077.0 (B1: 1057.6) and the final
+losses stay at 968-1072 (B1: 458.4): every D3s run is trapped in the near-only plateau, never
+finding the far basin. This confirms the D3a control result: **B1's .88 is one lucky draw, not a
+reproducible baseline**; the far attack is bimodal/low-probability under the current recipe.
+
+**Consequence.** P2 B5 is the active branch. No objective (D3a) or schedule (D3b) comparison is
+interpretable before the recipe is stabilised; D2 remains after D3 is completed. The original
+D1/D1b numbers (B1 .88, A3 .75) must be reported as single-run draws, not stable baselines.
+
+**Proposed stabilisation batch (4 GPUs, one wave; arm choices to freeze with the user).**
+
+| arm | change | rationale |
+|---|---|---|
+| A | all-frame, lr=0.05, 500 rounds | slower steps may avoid the chaotic near-only basin |
+| B | all-frame, lr=0.1, 500 rounds | is the original recipe just too short to escape reliably? |
+| C | far-only 200 + all-frame 100, lr=0.1 (D1 A3 recipe) | the other historical success was far-first; does it improve the success probability? |
+| D | best of A/B/C repeated with a second seed, or multi-restart selection | if a recipe reaches >=3/4 success, freeze it; otherwise use K restarts with the frozen checkpoint rule |
+
+Success per run = selected checkpoint far c03 >= 0.75, far min >= 0.20, mid c03 >= 0.60.
+Only after this screen should D3a objectives be repeated; D3b then follows the winner.
+
+
 
 TODO
 
