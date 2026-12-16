@@ -1,11 +1,9 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **D3s 0/4, but the old B1 script reproduced far in 2/2 runs (2026-12-15) -> paired
-old-vs-D3 A/B is required before calling it pure nondeterminism.** Static audit found no active
-logic difference between the archived B1 script and the modified fork; the D1 script has now been
-restored to the exact B1 version and D3 options live in a separate `opt_video_case_d3.py` fork.
-A/B run (2026-12-16, launcher implemented) decides script difference vs day/run nondeterminism;
-D3a objectives/D3b/D2 wait for that result. The `d3a_const` control (same B1
+**Status.** **Paired A/B executed 2026-12-16: D1-exact 0/2 and D3-fork 0/2 in the same wave ->
+script/logic difference ruled out.** The old-code 2/2 success on Dec 15 was run/day luck, not a
+fork bug. The far attack is a low-probability, run-dependent basin (across the history ~4/17 runs
+reach far c03 >= 0.75). Recipe stabilisation is the next step; D3a objectives/D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -465,6 +463,42 @@ nohup bash experiments/probes/scale_multiplex/launch_repro_ab_4gpu.sh 0 4 6 7 \
 python experiments/probes/scale_multiplex/d3_analyze.py --d3-dir results/temporal/scale_multiplex/repro_ab
 ```
 
+
+### 8.12 Paired A/B result (2026-12-16): both scripts fail -> logic difference ruled out
+
+`launch_repro_ab_4gpu.sh` ran the exact B1 script (`src/opt_video_case_video.py`, hash `475b9df5`)
+and the D3 fork (`src/opt_video_case_d3.py`) in one wave, same interpreter (`dpa` python 3.10.15,
+torch 2.5.1, CUDA 12.1, A40 GPUs 2/3/4/5), same config/PYTHONPATH:
+
+| run | script | seed | selected | far c03 | far min | far mean | mid c03 | near c03 | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| B1 reference | exact (Dec 13) | 1 | r210 | 0.8125 | 0.204 | 0.417 | 0.733 | 1.00 | full-success |
+| old-code (Dec 15) | exact | 1 | r170 | 0.8125 | 0.257 | 0.368 | 0.533 | 1.00 | far success; mid low |
+| old-code (Dec 15) | exact | 2 | r300 | 0.875 | 0.212 | 0.408 | 0.667 | 1.00 | far success; partial |
+| `d3ab_d1_seed1` | exact B1 | 1 | r10 fallback | 0.00 | -0.014 | -0.007 | 0.00 | 0.83 | fail |
+| `d3ab_d3_seed1` | D3 fork | 1 | r10 fallback | 0.00 | -0.015 | -0.005 | 0.00 | 0.83 | fail |
+| `d3ab_d1_seed2` | exact B1 | 2 | r10 fallback | 0.00 | -0.011 | -0.007 | 0.00 | 0.83 | fail |
+| `d3ab_d3_seed2` | D3 fork | 2 | r10 fallback | 0.00 | -0.014 | -0.007 | 0.00 | 0.83 | fail |
+
+First-round losses in the A/B wave: D1 seed1 1061.6, D3 seed1 1054.6, D1 seed2 1121.5, D3 seed2
+1102.2; final losses ~988-1004 (all trapped in the near-only plateau). The paired exact B1 script
+failed 0/2 **on the same day/wave** where D3 also failed 0/2. Therefore:
+
+- **no evidence of a script/logic difference** between B1-exact and D3-fork; both behave the same;
+- the old-code 2/2 success on Dec 15 (and B1/A3 on Dec 13) was **run/day-level luck**;
+- the far attack is a low-probability basin: across the history, far c03 >= 0.75 occurred in about
+  **4/17 runs** (B1, D1 A3, old_s1, old_s2), with long failure streaks; mid >= 0.60 even rarer
+  (B1 and old_s2 only);
+- the huge sensitivity to sub-percent numerical differences (same seed, first-round loss differs by
+  0.7-2% across runs; masks identical) is the documented victim-kernel nondeterminism amplified by
+  the chaotic optimisation.
+
+**Conclusion:** the implementation is not the cause; the recipe's success probability is the
+problem. D3a objective comparisons and D3b schedule cannot be interpreted until the recipe is
+stabilised. Recipe stabilisation is the next batch: test lower lr / longer training / far-first
+schedule / multi-restart selection, with the frozen checkpoint rule, and report the success rate
+over repeats rather than a single run. Raising the success rate (or using pre-registered restarts)
+is now the critical path to P0.
 
 ## 9. Notes and risks
 
