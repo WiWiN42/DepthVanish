@@ -2,7 +2,7 @@
 
 **Status.** **Paired A/B executed 2026-12-16: D1-exact 0/2 and D3-fork 0/2 in the same wave ->
 script/logic difference ruled out.** The old-code 2/2 success on Dec 15 was run/day luck, not a
-fork bug. The far attack is a low-probability, run-dependent basin (across the history ~4/17 runs
+fork bug. The far attack is a low-probability, run-dependent basin (across the history ~4/24 runs
 reach far c03 >= 0.75). Recipe stabilisation is the next step; D3a objectives/D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
@@ -487,7 +487,7 @@ failed 0/2 **on the same day/wave** where D3 also failed 0/2. Therefore:
 - **no evidence of a script/logic difference** between B1-exact and D3-fork; both behave the same;
 - the old-code 2/2 success on Dec 15 (and B1/A3 on Dec 13) was **run/day-level luck**;
 - the far attack is a low-probability basin: across the history, far c03 >= 0.75 occurred in about
-  **4/17 runs** (B1, D1 A3, old_s1, old_s2), with long failure streaks; mid >= 0.60 even rarer
+  **4/24 runs** (B1, D1 A3, old_s1, old_s2), with long failure streaks; mid >= 0.60 even rarer
   (B1 and old_s2 only);
 - the huge sensitivity to sub-percent numerical differences (same seed, first-round loss differs by
   0.7-2% across runs; masks identical) is the documented victim-kernel nondeterminism amplified by
