@@ -123,7 +123,7 @@ preflight_arm() {
   rm -rf "$pdir/$name"; mkdir -p "$pdir"
   echo "==> preflight $name on GPU $gpu"
   # shellcheck disable=SC2086
-  if ! env CUDA_VISIBLE_DEVICES="$gpu" "$PY" src/opt_video_case_video.py --cfg "$CFG" \
+  if ! env CUDA_VISIBLE_DEVICES="$gpu" "$PY" src/opt_video_case_d3.py --cfg "$CFG" \
         --set "${COMMON[@]}" $extra "exp.save_dir=$pdir" "exp.name=$name" \
               exp.round=2 exp.n_checkpoint=1 >"$log" 2>&1; then
     echo "!! preflight FAILED for $name -- tail:"; tail -50 "$log"; return 1
@@ -169,7 +169,7 @@ launch_arm() {
   log="$REPO/$SAVE/logs/${name}.log"; pidfile="$REPO/$SAVE/logs/${name}.pid"
   if [ -e "$REPO/$SAVE/$name" ]; then echo "!! $SAVE/$name exists; abort"; return 1; fi
   # shellcheck disable=SC2086
-  nohup env CUDA_VISIBLE_DEVICES="$gpu" "$PY" src/opt_video_case_video.py --cfg "$CFG" \
+  nohup env CUDA_VISIBLE_DEVICES="$gpu" "$PY" src/opt_video_case_d3.py --cfg "$CFG" \
     --set "${COMMON[@]}" $extra "exp.name=$name" >"$log" 2>&1 &
   echo $! > "$pidfile"
   echo "==> launched $name on GPU $gpu  pid=$(cat "$pidfile")  log=$log"

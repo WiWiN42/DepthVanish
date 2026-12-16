@@ -1,8 +1,11 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **D3s reproducibility screen executed 2026-12-14: 0/4 runs reproduced B1.** B1's far
-.88 is a low-probability/lucky draw; same-seed runs diverge; all objective/schedule comparisons are
-blocked. P2 B5 recipe stabilisation is now the next step; D3a/D3b and D2 wait for a stable baseline. The `d3a_const` control (same B1
+**Status.** **D3s 0/4, but the old B1 script reproduced far in 2/2 runs (2026-12-15) -> paired
+old-vs-D3 A/B is required before calling it pure nondeterminism.** Static audit found no active
+logic difference between the archived B1 script and the modified fork; the D1 script has now been
+restored to the exact B1 version and D3 options live in a separate `opt_video_case_d3.py` fork.
+A/B run (2026-12-16, launcher implemented) decides script difference vs day/run nondeterminism;
+D3a objectives/D3b/D2 wait for that result. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -146,7 +149,7 @@ checkpoint (PSF 0.3/0.6, +/-0.25 px shifts), as in D1 §8.6.
 
 ## 6. Implementation plan (to build after this plan is approved)
 
-- `src/opt_video_case_video.py` (or a small D3 fork `src/opt_video_case_d3.py`) adds, all
+- `src/opt_video_case_d3.py` (or a small D3 fork `src/opt_video_case_d3.py`) adds, all
   default-off/unchanged:
   * `exp.lr_schedule` (`const` | `cosine`) + `exp.lr_final`;
   * `exp.coverage_weight` (0 = off), `exp.coverage_tau_far/mid/near`, `exp.coverage_lambda`,
@@ -403,6 +406,65 @@ Only after this screen should D3a objectives be repeated; D3b then follows the w
 
 
 TODO
+
+
+### 8.10 Old-code reproduction vs current code (2026-12-15/16)
+
+The archived B1 script (`results/.../D1b/d1b_allframe/opt_video_case_video.py`, hash `475b9df5`,
+identical to `git show 56db8fd:src/opt_video_case_video.py`) was run directly with the current
+inference data/config and `PYTHONPATH=src` (2 seeds, GPUs 0/4, same day):
+
+| run | seed | selected | far c03 | far min | far mean | mid c03 (all) | near c03 | verdict |
+|---|---|---|---|---|---|---|---|---|
+| B1 reference | 1 | r210 | 0.8125 | 0.204 | 0.417 | 0.733 | 1.00 | full-success |
+| old-code seed1 | 1 | r170 | 0.8125 | 0.257 | 0.368 | 0.533 | 1.00 | far feasible; mid all .53 |
+| old-code seed2 | 2 | r300 | 0.875 | 0.212 | 0.408 | 0.667 | 1.00 | partial (mid .67) |
+
+**Far was reproduced in 2/2 old-code runs** (far c03 .81/.88, far min .257/.212, far-13 .85/1.00),
+whereas the current-code D3s runs were 0/4. Yet the static audit (see §8.7 and the code diff)
+finds no active logic difference under the B1 config: the only changes are D3 options/non-eq path/
+cleanup, all inert for `const/coverage=0/dist_target=0/equalize=true`; configs are identical; the
+deployment masks are pixel-identical; first-round losses differ by <0.1% (seed1 1065.7 vs 1066.5;
+seed2 1095.0 vs 1095.6) and trajectories agree until roughly r100-150 before one escapes and the
+other does not.
+
+Two uncontrolled differences remain:
+1. the old run was launched as `python results/.../archived_script.py` with `PYTHONPATH=src`;
+   the current runs used `/data3/.../dpa/bin/python src/opt_video_case_video.py`;
+2. the runs happened on different days/parallelism (old: 2 parallel; D3s: 4 parallel; D3a: 2).
+
+Also, the shared D1 fork had been edited in place for D3. To remove that risk, the repository now
+restores `src/opt_video_case_video.py` to the exact B1 script (`475b9df5`) and keeps all D3 options
+in a separate `src/opt_video_case_d3.py`; D3 launchers point at the D3 fork.
+
+### 8.11 Decisive paired A/B (implemented 2026-12-16)
+
+`experiments/probes/scale_multiplex/launch_repro_ab_4gpu.sh` runs four jobs in one wave on
+[0,4,6,7], with the **same interpreter, same PYTHONPATH, same config, same day**:
+
+- `d3ab_d1_seed1`: exact B1 script, seed 1;
+- `d3ab_d3_seed1`: D3 fork, seed 1;
+- `d3ab_d1_seed2`: exact B1 script, seed 2;
+- `d3ab_d3_seed2`: D3 fork, seed 2.
+
+The launcher logs the interpreter/torch/CUDA versions and GPU UUIDs and runs a 2-round preflight
+for each script before launching. Reading:
+
+- D1 succeeds and D3 fails in the same wave -> a hidden script/runtime difference exists after B1;
+  bisect the D3 additions (option block / scheduler / non-eq fix) and fix before any recipe work.
+- Both scripts behave similarly in the same wave -> the old-vs-new split was day/parallelism/
+  run-level nondeterminism; proceed to recipe stabilisation (lr/training length/multi-restart).
+- If both fail together, the far-attack basin is confirmed low-probability; stabilisation is needed.
+
+Run:
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
+nohup bash experiments/probes/scale_multiplex/launch_repro_ab_4gpu.sh 0 4 6 7 \
+  > results/temporal/scale_multiplex/repro_ab/launch.log 2>&1 &
+# after:
+python experiments/probes/scale_multiplex/d3_analyze.py --d3-dir results/temporal/scale_multiplex/repro_ab
+```
+
 
 ## 9. Notes and risks
 

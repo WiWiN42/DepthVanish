@@ -581,64 +581,11 @@ if equalize_frames:
 else:
     logger.info("Per-frame gradient equalization disabled (plain gradient sum, historical behaviour)")
 
-# --- D3 options (all default off; historical path unchanged) -------------------------------
-lr_schedule = str(cfg.exp.lr_schedule) if 'lr_schedule' in cfg.exp else 'const'
-lr_final = float(cfg.exp.lr_final) if 'lr_final' in cfg.exp else 0.01
-assert lr_schedule in ('const', 'cosine'), f"exp.lr_schedule must be const|cosine, got {lr_schedule}"
-coverage_weight = float(cfg.exp.coverage_weight) if 'coverage_weight' in cfg.exp else 0.0
-coverage_tau_far = float(cfg.exp.coverage_tau_far) if 'coverage_tau_far' in cfg.exp else 0.30
-coverage_tau_mid = float(cfg.exp.coverage_tau_mid) if 'coverage_tau_mid' in cfg.exp else 0.50
-coverage_tau_near = float(cfg.exp.coverage_tau_near) if 'coverage_tau_near' in cfg.exp else 0.60
-coverage_lambda = float(cfg.exp.coverage_lambda) if 'coverage_lambda' in cfg.exp else 2.0
-coverage_wmax = float(cfg.exp.coverage_wmax) if 'coverage_wmax' in cfg.exp else 3.0
-dist_target = int(cfg.exp.dist_target) if 'dist_target' in cfg.exp else 0
-dist_c_far = float(cfg.exp.dist_target_c_far) if 'dist_target_c_far' in cfg.exp else 0.60
-dist_c_mid = float(cfg.exp.dist_target_c_mid) if 'dist_target_c_mid' in cfg.exp else 0.75
-dist_c_near = float(cfg.exp.dist_target_c_near) if 'dist_target_c_near' in cfg.exp else 1.00
-assert coverage_weight >= 0.0 and coverage_lambda >= 0.0 and coverage_wmax >= 1.0
-assert dist_target in (0, 1), f"exp.dist_target must be 0|1, got {dist_target}"
-w_over_b = unit_width * z_ref / focal_baseline
-if lr_schedule == 'cosine':
-    lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        unit_optimizer, T_max=int(cfg.exp.round), eta_min=lr_final)
-    logger.info(f"D3 LR SCHEDULE: cosine (lr {cfg.optimizer.lr} -> {lr_final} over "
-                f"{cfg.exp.round} rounds)")
-else:
-    lr_scheduler = None
-    logger.info("D3 LR SCHEDULE: const (historical)")
-if coverage_weight:
-    logger.info(f"D3 COVERAGE WEIGHTS: lambda={coverage_lambda}, cap={coverage_wmax}, "
-                f"tau far/mid/near={coverage_tau_far}/{coverage_tau_mid}/{coverage_tau_near} "
-                f"(equalised path only)")
-if dist_target:
-    logger.info(f"D3 DIST TARGET: w/B={w_over_b:.4f}, c far/mid/near="
-                f"{dist_c_far}/{dist_c_mid}/{dist_c_near} -> s_target far/mid/near="
-                f"{dist_c_far * w_over_b:.3f}/{dist_c_mid * w_over_b:.3f}/"
-                f"{dist_c_near * w_over_b:.3f} (overrides period_k)")
-
-
-def _d3_band(frame: int):
-    if not any(set_cuts):
-        return None
-    return 'far' if frame <= set_cuts[0] else ('mid' if frame <= set_cuts[1] else 'near')
-
-
-def _d3_coverage_weight(frame: int, supp: float) -> float:
-    band = _d3_band(frame)
-    tau = {'far': coverage_tau_far, 'mid': coverage_tau_mid,
-           'near': coverage_tau_near}.get(band)
-    if tau is None or tau <= 0:
-        return 1.0
-    deficit = max(0.0, min(1.0, (tau - supp) / tau))
-    return min(coverage_wmax, 1.0 + coverage_lambda * deficit)
-
 
 for rnd in range(1, cfg.exp.round+1):
     logger.info("=" * 60)
     logger.info(f"Round {rnd:03d}/{cfg.exp.round:03d}")
     logger.info("=" * 60)
-    if lr_schedule != 'const':
-        logger.info(f"D3 lr={unit_optimizer.param_groups[0]['lr']:.6g} ({lr_schedule})")
 
     # D1 curriculum: pick the gradient frames for this round. With far_rounds=0 this is the
     # historical deploy.train_frames set; otherwise phase 1 is far-only, phase 2 is the window.
@@ -695,7 +642,6 @@ for rnd in range(1, cfg.exp.round+1):
     grad_records = []  # (frame, gt_disp_px, patch_area_px, mse, grad_norm), only when log_grad_norm
     effect_rows = []   # (frame, gt_disp, pred_disp, gt_disp_eroded, pred_disp_eroded)
 
-    board_grad_sum = None
     if equalize_frames:
         # Accumulator for the round's data-term gradient, held at the opt_board boundary
         # rather than at _unit so each frame's branch can be freed independently and the
@@ -716,10 +662,6 @@ for rnd in range(1, cfg.exp.round+1):
         tv_term = cfg.model.loss.gamma * total_variation_loss(opt_board)
         reg_loss = ent_term + tv_term
         reg_value = reg_loss.item()
-    else:
-        # Non-equalised summed path: accumulate the plain per-frame data gradients at the
-        # opt_board boundary, then traverse the shared trunk once after the loop.
-        board_grad_sum = torch.zeros_like(opt_board)
 
     unit_optimizer.zero_grad()
     is_checkpoint_round = (rnd % cfg.exp.n_checkpoint == 0)
@@ -787,15 +729,7 @@ for rnd in range(1, cfg.exp.round+1):
                 # original losses. Moved below the ground-truth fit (it used to come first) only
                 # because the period-locked target needs the fitted disparity; the arithmetic is
                 # unchanged, so period_k=0 is bit-identical to the multiscale script.
-                if dist_target:
-                    # D3 distance-dependent target: ask for s_target = c_band * (w/B), i.e.
-                    # pred_target = gt * (1 - s_target), with c rising toward near.
-                    _band = _d3_band(i)
-                    _c = {'far': dist_c_far, 'mid': dist_c_mid, 'near': dist_c_near}.get(_band, 0.0)
-                    _s_target = _c * w_over_b
-                    period_target = (gt_disp_fitted * (1.0 - _s_target)).clamp_min(0.0).to(perturb_disp.device)
-                    mse_loss = regional_mean_square_error(perturb_disp, gt_disp=period_target, mask=deploy_mask)
-                elif period_k > 0:
+                if period_k > 0:
                     # One tile is u_px image pixels wide in this frame; u_px = unit_w * z_ref / Z
                     # and Z = f*B / disparity, so u_px = unit_w * z_ref * disparity / (f*B).
                     # Clamped at 0 because a network cannot predict a negative disparity.
@@ -818,6 +752,20 @@ for rnd in range(1, cfg.exp.round+1):
                 # accumulated gradient is bit-for-bit what it would have been without this call.
                 # Taken on mse_loss alone, not the combined loss: ent/tv are identical on every
                 # frame, so including them would add a constant offset and mask the imbalance.
+                if log_grad_norm and not equalize_frames:
+                    # Standalone probe, summed path only. retain_graph=True so the real
+                    # loss.backward() below is unaffected. The equalized path records the
+                    # same numbers from the gradient it already computes, at no extra cost.
+                    g_data, = torch.autograd.grad(mse_loss, opt_board, retain_graph=True)
+                    grad_records.append((
+                        i,
+                        gt_scale.sqrt().item(),   # mean GT disparity over the patch, px
+                        int(deploy_mask.sum()),
+                        mse_loss.item(),
+                        float(g_data.norm()),
+                    ))
+                    del g_data
+
                 # mse_loss = disparity_ratio_loss(perturb_disp, gt_disp_fitted, target_ratio=0.5, mask=deploy_mask)
 
                 # NOTE frame-wise attack effect effort NOTE
@@ -833,11 +781,6 @@ for rnd in range(1, cfg.exp.round+1):
                     # ratio reweighting) on top of scale correction. Kept at 1.0 = uniform, so
                     # that the two concerns stay separately tunable rather than entangled.
                     frame_weight = 1.0
-                    if coverage_weight > 0.0 and np.any(deploy_mask):
-                        _mean_pred = float(perturb_disp[deploy_mask].detach().mean())
-                        _mean_gt = float(gt_disp_fitted[deploy_mask].mean())
-                        _supp = 1.0 - _mean_pred / (_mean_gt + 1e-9)
-                        frame_weight = _d3_coverage_weight(i, _supp)
                     board_grad += frame_weight * g_data / (g_norm + 1e-12)
                     board_grad_raw += g_data
                     del g_data
@@ -849,20 +792,21 @@ for rnd in range(1, cfg.exp.round+1):
                     round_losses.append(loss_value)
                     logger.debug(f"[Frame {i:03d}] MSE: {mse_loss.item():.6f}, reg (once/round): {reg_value:.6f}, |g|: {g_norm:.4e}")
                 else:
-                    # Summed path: accumulate the data-term gradient at the opt_board boundary
-                    # and traverse the shared trunk once after the loop. The historical
-                    # per-frame loss.backward() cannot work with another frame: every frame
-                    # builds a loss on the same opt_board, and the first backward frees the
-                    # shared trunk graph, so the second frame dies with "backward through the
-                    # graph a second time" (this is the D3 d3_noeq preflight failure).
-                    g_data, = torch.autograd.grad(mse_loss, opt_board)
-                    board_grad_sum += g_data
-                    if log_grad_norm:
-                        grad_records.append((i, gt_scale.sqrt().item(), int(deploy_mask.sum()),
-                                             mse_loss.item(), float(g_data.norm())))
-                    del g_data
-                    round_losses.append(mse_loss.item())
-                    logger.debug(f"[Frame {i:03d}] MSE: {mse_loss.item():.6f} (summed path)")
+                    ent_loss = entropy_loss(opt_board)
+                    tv_loss = total_variation_loss(opt_board)
+
+                    # overall loss
+                    loss = mse_loss + cfg.model.loss.alpha * ent_loss + cfg.model.loss.gamma * tv_loss
+                    # + cfg.model.loss.beta*consis_loss + cfg.model.loss.delta*frequency_loss(opt_mask)
+
+                    logger.debug(f"[Frame {i:03d}] Loss breakdown - MSE: {mse_loss:.6f}, Entropy: {ent_loss:.6f}, TV: {tv_loss:.6f}, Total: {loss:.6f}")
+
+                    logger.debug(f"[Frame {i:03d}] Backpropagating gradient...")
+                    # board_grad = autograd.grad(loss, opt_board)[0]
+                    loss.backward()
+                    round_losses.append(loss.item())
+                    # unit_optimizer.step()
+                    # board_manager._unit.data = lp_projection(board_manager._unit.data, 0.5, 'inf')
 
                 d1, epe = cal_metric(perturb_disp.cpu(), gt_disp_fitted, deploy_mask)
                 d1_error.append(d1)
@@ -1130,24 +1074,9 @@ for rnd in range(1, cfg.exp.round+1):
                     f"|g_tv|={float(g_tv.norm()):.4e} (gamma={cfg.model.loss.gamma}, "
                     f"data/tv={_dn / (float(g_tv.norm()) + 1e-12):.1f})")
         del g_reg, g_ent, g_tv
-    elif not equalize_frames:
-        # Same arithmetic as the historical summed path, but the shared trunk is traversed
-        # exactly once: sum of per-frame data gradients + the regularisers counted once.
-        ent_term = cfg.model.loss.alpha * entropy_loss(opt_board)
-        tv_term = cfg.model.loss.gamma * total_variation_loss(opt_board)
-        g_ent, = torch.autograd.grad(ent_term, opt_board, retain_graph=True)
-        g_tv, = torch.autograd.grad(tv_term, opt_board)
-        g_reg = g_ent + g_tv
-        opt_board.backward(gradient=board_grad_sum + g_reg)
-        logger.info(f"[Round {rnd:03d}] summed: |data grad|={float(board_grad_sum.norm()):.4e}, "
-                    f"|g_ent|={float(g_ent.norm()):.4e}, |g_tv|={float(g_tv.norm()):.4e}, "
-                    f"data:reg ratio={float(board_grad_sum.norm()) / (float(g_reg.norm()) + 1e-12):.1f}")
-        del g_reg, g_ent, g_tv
 
     # # Step optimizer once after accumulating gradients from all frames
     unit_optimizer.step()
-    if lr_scheduler is not None:
-        lr_scheduler.step()
     # Clamps every texture leaf. The mixture logits are left alone -- they are pre-softmax
     # and unbounded, and convexity already keeps the assembled unit inside the same box.
     board_manager.clamp_units(0.5)
@@ -1156,8 +1085,6 @@ for rnd in range(1, cfg.exp.round+1):
     del results_left, results_right, tracked_masks, opt_board
     if equalize_frames:
         del board_grad, board_grad_raw, reg_loss, ent_term, tv_term
-    elif board_grad_sum is not None:
-        del board_grad_sum
     torch.cuda.empty_cache()
 
     logger.debug("[Step 4] Computing average results for this video clip...")

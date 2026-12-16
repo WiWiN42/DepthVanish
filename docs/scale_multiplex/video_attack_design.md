@@ -419,7 +419,8 @@ GPUs; P0 1 day; P1 1-2 days.
 | piece | where | notes |
 |---|---|---|
 | D0 envelope/frontier probe | `experiments/probes/scale_multiplex/scale_frontier.py` + `scale_frontier.SETUP.md` | render-only; reuses `experiments/lib.py` (`leaf_restrict`, `board_from_unit`, `render_frames`, `score_board`, `summarise`) |
-| D1/D2 training fork | `src/opt_video_case_video.py` (fork of `opt_video_case_eot.py`) | default-off options: multiscale levels (existing `patch.levels`/`n_levels` machinery), `deploy.area_samples >= 4`, objective selector (`equalize | deficit | cvar | curriculum`), palette STE (`utils/physics.quantize_board`, `ste=True`), per-level legality assert from `patch.size`/`unit_size`/`leaf_size`; per-frame metrics and band diagnostics |
+| D1/D2 training fork | `src/opt_video_case_video.py` (exact B1 baseline; fork of `opt_video_case_eot.py`) | default-off options: multiscale levels (existing `patch.levels`/`n_levels` machinery), `deploy.area_samples >= 4`, objective selector (`equalize | deficit | cvar | curriculum`), palette STE (`utils/physics.quantize_board`, `ste=True`), per-level legality assert from `patch.size`/`unit_size`/`leaf_size`; per-frame metrics and band diagnostics |
+| D3 training fork | `src/opt_video_case_d3.py` (D3 options isolated from the D1 baseline) | `lr_schedule`, coverage weights, distance target; D1 launchers keep `opt_video_case_video.py` |
 | D3 objective helpers | `src/utils/loss.py` | coverage hinge / CVaR / deficit weights; default path unchanged |
 | D4 report + print artefact | `experiments/probes/scale_multiplex/scale_frontier.py --report` (or a small report script) | coverage/stability/frontier plots, print-ready PNG, legality audit |
 | P0/P1 capture + analysis | `experiments/probes/real_capture.py` + `real_capture.SETUP.md` | D435i capture, chart fidelity analysis, patch-region depth error, optional IR-pair model run |
