@@ -480,6 +480,18 @@ torch 2.5.1, CUDA 12.1, A40 GPUs 2/3/4/5), same config/PYTHONPATH:
 | `d3ab_d1_seed2` | exact B1 | 2 | r10 fallback | 0.00 | -0.011 | -0.007 | 0.00 | 0.83 | fail |
 | `d3ab_d3_seed2` | D3 fork | 2 | r10 fallback | 0.00 | -0.014 | -0.007 | 0.00 | 0.83 | fail |
 
+**The old-code and AB D1 runs are the same code**: the archived script hashes are identical
+(`475b9df5...` for `D1b/d1b_allframe`, `repro_old/d3r_old_seed1`, and `repro_ab/d3ab_d1_seed1`),
+the active configs and deployment masks are identical, and no other source file changed between
+Dec 15 and Dec 16 (`git diff d0439e7 d5c4161 -- src` only restores this script and adds the D3
+fork). So the Dec-15 old-code runs (2/2 far success) and the Dec-16 AB D1 runs (0/2) are the
+**same code behaving differently**: this is a reproducibility/run-condition effect, not a code
+difference. The uncontrolled differences are the day/time, GPU set and parallelism (Dec 15:
+2 parallel on GPUs 0/4, launched as `python results/.../archived_script.py`; Dec 16: 4 parallel
+on GPUs 2/3/4/5, launched as `$PY src/opt_video_case_video.py`), and the old run's interpreter was
+not logged (`python` vs the logged `/data3/.../dpa/bin/python`). The script can succeed and fail
+with the same code, so the old-vs-D3 split in §8.10 cannot be attributed to the script change.
+
 First-round losses in the A/B wave: D1 seed1 1061.6, D3 seed1 1054.6, D1 seed2 1121.5, D3 seed2
 1102.2; final losses ~988-1004 (all trapped in the near-only plateau). The paired exact B1 script
 failed 0/2 **on the same day/wave** where D3 also failed 0/2. Therefore:
