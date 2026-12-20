@@ -1,12 +1,10 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Paired A/B executed 2026-12-16: D1-exact 0/2 and D3-fork 0/2 in the same wave ->
-script/logic difference ruled out.** Whole-repo audit confirms the archived old script and the AB
-D1 arm are the same code (hash `475b9df5`), same config and masks; the old 2/2 vs AB 0/2 difference
-is run/environment-level. An environment A/B (plain env vs launcher exports on the same archived
-script) is implemented next to test whether `PYTORCH_CUDA_ALLOC_CONF` / `CUBLAS_WORKSPACE_CONFIG`
-or the unlogged old interpreter explains the split. Recipe stabilisation follows the env test;
-D3a objectives/D3b/D2 wait. The `d3a_const` control (same B1
+**Status.** **Env A/B (2026-12-20): plain env 1/2 far success, launcher env 0/2; across history
+plain-env runs are 4/8 far successes vs allocator-export runs 1/20 (Fisher p=0.015).** The
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` export added by the launchers to mitigate OOM is
+now the leading environmental cause. All operational launchers now unset it; a plain-env paired
+D1-vs-D3 A/B is implemented to confirm, then D3a reruns with plain env. D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -553,6 +551,45 @@ The launcher logs `command -v python`, `$PY`, torch/CUDA and the env vars. Readi
 launcher 0/2 -> the launcher env (or interpreter) is harmful; remove/retest. Same/mixed outcomes ->
 same-code run nondeterminism; proceed to recipe stabilisation. This test is the last code/env
 check; after it, no further script-diff investigation is planned.
+
+### 8.14 Env A/B result (2026-12-20): allocator export is the leading cause
+
+All users confirmed every run has been in the `dpa` environment; the env launcher log also shows
+`command -v python` == `$PY` = `/data3/luqi/yxing/conda_env/dpa/bin/python` (3.10.15, torch 2.5.1,
+CUDA 12.1). Interpreter difference is excluded.
+
+Four runs, same archived old script (`475b9df5`), same day/wave/PYTHONPATH, only env mode differs:
+
+| run | env | selected | far c03 | far min | far mean | mid c03 | near c03 | verdict |
+|---|---|---|---|---|---|---|---|---|
+| `d3env_plain_seed1` | no allocator/CUBLAS exports | r300 | 0.875 | 0.208 | 0.403 | 0.667 | 1.00 | far success, partial |
+| `d3env_plain_seed2` | plain | r10 fallback | 0.00 | -0.014 | -0.007 | 0.00 | 0.83 | fail |
+| `d3env_launcher_seed1` | allocator+CUBLAS exported | r10 fallback | 0.00 | -0.014 | -0.006 | 0.00 | 0.83 | fail |
+| `d3env_launcher_seed2` | allocator+CUBLAS exported | r10 fallback | 0.00 | -0.015 | -0.008 | 0.00 | 0.83 | fail |
+
+Plain seed1 reproduced the old-code far phenotype (far .88 / mid .67 / near 1.0; final loss 493.5);
+the other three (including plain seed2) stayed near-only (final loss ~997-1016). Initial losses
+were similar (plain 1053.3/1119.9, launcher 1060.1/1111.7), so this is a success-probability shift,
+not a deterministic switch.
+
+**The env mode is strongly associated with far success across the whole history:**
+
+| environment | far-success runs | total |
+|---|---|---|
+| no allocator export (D1 arms, Dec-15 old runs, env plain) | 4 (D1 A3, old_s1, old_s2, env_plain_s1) | 8 |
+| `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` exported | 1 (B1 only) | 20 |
+
+Two-sided Fisher exact p = 0.0148. The export was added to the D1b launcher to mitigate the OOM
+(commit `74076ec`); all later D3/D3a/D3s/A-B/env-launcher runs inherited it. After the window-only
+render fix, memory no longer requires it. CUBLAS export alone was present in successful D1 A3 and is
+kept; the allocator export is the distinctive variable. (Caveat: history is not randomized; the
+same-day env A/B is the controlled evidence, and the env test still had one plain failure.)
+
+**Conclusion and next action:** remove `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` from all
+operational launchers (done; they now `unset` it and keep CUBLAS). Run
+`launch_repro_ab_plain_4gpu.sh` (plain-env paired D1-exact vs D3-fork) to confirm both scripts can
+reach far without it; then rerun D3a in plain env. If plain seed2-like failures persist, the far
+attack is still stochastic and recipe stabilisation / multi-restart remains needed.
 
 ## 9. Notes and risks
 

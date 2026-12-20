@@ -31,7 +31,10 @@ MASK="assets/masks/scene18_frame296_som_id5_mask.jpg.png"
 DATA="/data3/luqi/yxing/dataset/Virtual_KITTI2/Scene18/clone"
 
 export CUBLAS_WORKSPACE_CONFIG="${CUBLAS_WORKSPACE_CONFIG:-:4096:8}"
-export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+# Do NOT export PYTORCH_CUDA_ALLOC_CONF: across history plain-env runs were 4/8
+# far successes while allocator-export runs were 1/20 (Fisher p=0.015); see D3 doc §8.14.
+# Memory is handled by the window-only render, not by expandable_segments.
+unset PYTORCH_CUDA_ALLOC_CONF
 export PYTHONPATH="$REPO/src${PYTHONPATH:+:$PYTHONPATH}"
 cd "$REPO"
 mkdir -p "$SAVE/logs"
