@@ -1,9 +1,12 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
 **Status.** **Paired A/B executed 2026-12-16: D1-exact 0/2 and D3-fork 0/2 in the same wave ->
-script/logic difference ruled out.** The old-code 2/2 success on Dec 15 was run/day luck, not a
-fork bug. The far attack is a low-probability, run-dependent basin (across the history ~4/24 runs
-reach far c03 >= 0.75). Recipe stabilisation is the next step; D3a objectives/D3b/D2 wait. The `d3a_const` control (same B1
+script/logic difference ruled out.** Whole-repo audit confirms the archived old script and the AB
+D1 arm are the same code (hash `475b9df5`), same config and masks; the old 2/2 vs AB 0/2 difference
+is run/environment-level. An environment A/B (plain env vs launcher exports on the same archived
+script) is implemented next to test whether `PYTORCH_CUDA_ALLOC_CONF` / `CUBLAS_WORKSPACE_CONFIG`
+or the unlogged old interpreter explains the split. Recipe stabilisation follows the env test;
+D3a objectives/D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -511,6 +514,45 @@ stabilised. Recipe stabilisation is the next batch: test lower lr / longer train
 schedule / multi-restart selection, with the frozen checkpoint rule, and report the success rate
 over repeats rather than a single run. Raising the success rate (or using pre-registered restarts)
 is now the critical path to P0.
+
+### 8.13 Whole-repo audit and environment A/B (2026-12-20)
+
+The user asked whether the old-code success vs current failure could be an implementation
+difference elsewhere in the repo. A full audit was done:
+
+- **Training-relevant source since B1 (`56db8fd`):** only
+  `src/config/temporal/deeppruner.py` (+18 D3 default keys),
+  `src/opt_video_case_d3.py` (new D3 fork), and `src/opt_video_case_video.py` (restored to the
+  exact B1 hash `475b9df5`; net diff zero). `src/model`, `src/utils` (deploy, dataset, loss, tool,
+  assemble, metric, plotting, eot, proxies), checkpoint, mask and dataset are unchanged.
+- **Whole-repo diff `56db8fd..HEAD`:** docs, probes/launchers, the config keys and the D3 fork only;
+  training never imports `experiments/`.
+- **Same-code proof for the disputed pair:** archived script hashes for
+  `D1b/d1b_allframe`, `repro_old/d3r_old_seed1`, `repro_old/d3r_old_seed2`,
+  `repro_ab/d3ab_d1_seed1`, `repro_ab/d3ab_d1_seed2` are all `475b9df5`; active configs identical;
+  all 37 deployment masks pixel-identical.
+- **Old-code does not "always" succeed:** Dec 15 old-code runs were 2/2 far success, but Dec 16's
+  AB D1 runs are the same old code and were 0/2. The split is therefore not code.
+
+The one remaining controlled difference between the Dec-15 manual old-code command and the Dec-16
+launcher run is the **environment**: the old command exported neither
+`PYTORCH_CUDA_ALLOC_CONF` nor `CUBLAS_WORKSPACE_CONFIG` in the shell (the script sets the latter
+only via `setdefault`), whereas the AB launcher exported
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` and `CUBLAS_WORKSPACE_CONFIG=:4096:8` before
+Python started; the old interpreter was not logged (`python`), while AB logged
+`/data3/.../dpa/bin/python` (torch 2.5.1, CUDA 12.1, A40). Day/GPU-set/parallelism also differed.
+
+**Environment A/B (implemented):** `experiments/probes/scale_multiplex/launch_repro_env_4gpu.sh`
+runs the same archived old script (hash `475b9df5`) four times in one wave, same interpreter and
+PYTHONPATH, only the env mode differs:
+
+- `d3env_plain_seed1/2`: no `PYTORCH_CUDA_ALLOC_CONF`/`CUBLAS_WORKSPACE_CONFIG` exported;
+- `d3env_launcher_seed1/2`: both exported as in the launchers.
+
+The launcher logs `command -v python`, `$PY`, torch/CUDA and the env vars. Reading: plain 2/2 +
+launcher 0/2 -> the launcher env (or interpreter) is harmful; remove/retest. Same/mixed outcomes ->
+same-code run nondeterminism; proceed to recipe stabilisation. This test is the last code/env
+check; after it, no further script-diff investigation is planned.
 
 ## 9. Notes and risks
 
