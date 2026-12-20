@@ -2,10 +2,11 @@
 
 **Status.** **Env A/B (2026-12-20): plain env 1/2 far success, launcher env 0/2; across history
 plain-env runs are 4/8 far successes vs allocator-export runs 1/20 (Fisher p=0.015).** The
-`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` export added by the launchers to mitigate OOM is
-now the leading environmental cause. All operational launchers unset it; the first plain-env
-D1-vs-D3 A/B attempt OOM'd on a busy GPU 0 (26.7 GiB held by other jobs), so the launcher now has a
-free-memory guard (>=22 GiB) and automatic resume. Re-run the same command to continue; D3b/D2 wait. The `d3a_const` control (same B1
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` export is the leading environmental cause; all
+launchers unset it. Plain-env A/B still OOM'd even with 28-29 GiB free (caching-allocator
+fragmentation); shared `render_patch_stereo` now calls `torch.cuda.empty_cache()` at start and after
+each view (memory-only; D1 script hash unchanged). Launcher has >=22 GiB guard + auto-resume. Re-run
+the same command; D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -619,6 +620,25 @@ Launcher fixes applied (`launch_repro_ab_plain_4gpu.sh`):
 0 is still held by the other two jobs, the launcher will run 3 arms and tell you which arm needs a
 later resume; re-run the same command when a GPU frees up. If all four GPUs are below 22 GiB free,
 wait (or discuss a memory-lean per-frame render fork); do not go back to `expandable_segments`.
+
+### 8.16 OOM persists with 28-29 GiB free: per-frame empty_cache fix (2026-12-20)
+
+The user's `nvidia-smi` after the first OOM showed plenty of free memory: GPU0 used 17.6 GiB / free
+28.1 GiB; GPUs 2-7 free 29.4 GiB each (GPU1 9.6 GiB). The updated launcher (>=22 GiB guard) still
+OOM'd. This confirms the failure is **caching-allocator fragmentation**, not absolute free memory:
+the first error showed our process at only 682 MiB allocated but 16.8 GiB reserved-but-unallocated,
+so cached transient render blocks are the problem when `expandable_segments` is off.
+
+**Fix (memory-only, math unchanged):** `src/utils/deploy.py::render_patch_stereo` now calls
+`torch.cuda.empty_cache()` once at the start and after each view's `render_patch_torch` call (inside
+the frame loop). This releases cached blocks from the previous frame's transient render while leaving
+live rendered tensors/graphs untouched. The shared deploy module is used by both D1-exact and D3;
+the D1 script itself remains the exact B1 hash `475b9df5`.
+
+Keep the 22 GiB free-memory guard in the launcher (28-29 GiB now passes). Re-run the same plain-env
+A/B command; completed arms are skipped and incomplete/missing arms resume automatically.
+If OOM persists even with empty_cache, the next step is per-frame streaming rendering (render one
+frame, take its gradient, free its graph before the next) to cut the true live peak.
 
 ## 9. Notes and risks
 

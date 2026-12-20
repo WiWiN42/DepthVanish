@@ -1552,6 +1552,14 @@ class StereoPatchDeployer:
                      else sorted({int(f) for f in frames}))
         print(f"\n[render] Rendering patch into left and right views for {len(frame_ids)} frames")
         
+        # Memory-only guard (no effect on the rendered math): without
+        # PYTORCH_CUDA_ALLOC_CONF=expandable_segments the caching allocator can keep a large
+        # fragmented reserve from previous frames/rounds on a busy GPU. Releasing cached blocks
+        # at the start and after each view keeps the ~18 GiB plain-env render within the free
+        # memory of a 29 GiB-free A40 (the 2026-12-20 OOM had 28-29 GiB free but 16.8 GiB
+        # reserved-but-unallocated). Live tensors and autograd graphs are untouched.
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         results_left = [None] * self.n_frames
         results_right = [None] * self.n_frames
         deploy_masks = [None] * self.n_frames
@@ -1636,6 +1644,9 @@ class StereoPatchDeployer:
                 area_samples=area_samples,
             )
 
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
             # Right view (mask from left view is used for loss computation)
             H_patch_to_frame_right = info.all_homographies_right[i] @ info.H_patch_to_right
             results_right[i], _ = self.render_patch_torch(
@@ -1649,6 +1660,9 @@ class StereoPatchDeployer:
                 shift_px=shift_r,
                 area_samples=area_samples,
             )
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             
             frames_with_patch += 1
         
