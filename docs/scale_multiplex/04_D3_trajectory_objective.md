@@ -3,8 +3,9 @@
 **Status.** **Env A/B (2026-12-20): plain env 1/2 far success, launcher env 0/2; across history
 plain-env runs are 4/8 far successes vs allocator-export runs 1/20 (Fisher p=0.015).** The
 `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` export added by the launchers to mitigate OOM is
-now the leading environmental cause. All operational launchers now unset it; a plain-env paired
-D1-vs-D3 A/B is implemented to confirm, then D3a reruns with plain env. D3b/D2 wait. The `d3a_const` control (same B1
+now the leading environmental cause. All operational launchers unset it; the first plain-env
+D1-vs-D3 A/B attempt OOM'd on a busy GPU 0 (26.7 GiB held by other jobs), so the launcher now has a
+free-memory guard (>=22 GiB) and automatic resume. Re-run the same command to continue; D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -590,6 +591,34 @@ operational launchers (done; they now `unset` it and keep CUBLAS). Run
 `launch_repro_ab_plain_4gpu.sh` (plain-env paired D1-exact vs D3-fork) to confirm both scripts can
 reach far without it; then rerun D3a in plain env. If plain seed2-like failures persist, the far
 attack is still stochastic and recipe stabilisation / multi-restart remains needed.
+
+### 8.15 Plain-env A/B first attempt: CUDA OOM on busy GPU 0 (2026-12-20)
+
+The first `launch_repro_ab_plain_4gpu.sh 0 4 6 7` attempt OOM'd at
+`render_patch_stereo` (round render) with:
+
+- GPU 0: 44.67 GiB total, 832 KiB free; other processes 12.30 + 14.44 GiB; our process 17.92 GiB
+  (682 MiB allocated, 16.80 GiB reserved-but-unallocated) -> a 2 MiB allocation failed.
+
+This is **memory pressure + allocator fragmentation without `expandable_segments`**, not a training
+logic change: removing the allocator export (which the env A/B implicated) removed the fragmentation
+cushion. GPU 0 had two other jobs holding 26.7 GiB, so only ~18 GiB was available, while the render
+peak is ~18 GiB; the plain-env runs previously succeeded on GPUs with ~12.6 GiB used (~32 GiB free).
+**Do not re-enable `expandable_segments` for this batch** — it is the suspected far-success killer.
+
+Launcher fixes applied (`launch_repro_ab_plain_4gpu.sh`):
+
+1. free-memory guard: only uses GPUs with `>= MIN_FREE_MIB` (default 22000 MiB); skips busy GPU 0
+   and prints which arm was not launched;
+2. preflight on the freest GPU; automatic resume: completed runs (`Round 300 completed`) are skipped,
+   incomplete run dirs are moved to `_incomplete/<name>_<stamp>` and relaunched, and missing arms
+   are assigned to the available GPUs dynamically;
+3. refuses to relaunch while previous wave PIDs are still alive.
+
+**What to do:** just re-run the same command with 0 4 6 7 (or other GPUs with >=22 GiB free). If GPU
+0 is still held by the other two jobs, the launcher will run 3 arms and tell you which arm needs a
+later resume; re-run the same command when a GPU frees up. If all four GPUs are below 22 GiB free,
+wait (or discuss a memory-lean per-frame render fork); do not go back to `expandable_segments`.
 
 ## 9. Notes and risks
 
