@@ -244,13 +244,13 @@ for spec in "${TODO[@]}"; do
   log="$REPO/$SAVE/logs/${name}.log"
   if [ "$mode" = "oldenv" ]; then
     nohup env PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True CUBLAS_WORKSPACE_CONFIG=:4096:8 \
-      PYTHONPATH="$WT/src" CUDA_VISIBLE_DEVICES="$gpu" bash -c 'cd "$0" && exec "$1" --cfg "$2" --set "${@:3}"' \
-      "$WT" "$PY" "$WT_CFG" "${COMMON[@]}" "patch.init_seed=$seed" "exp.name=$name" \
+      PYTHONPATH="$WT/src" CUDA_VISIBLE_DEVICES="$gpu" bash -c 'cd "$0" && exec "$1" "$2" --cfg "$3" --set "${@:4}"' \
+      "$WT" "$PY" "$WT_SCRIPT" "$WT_CFG" "${COMMON[@]}" "patch.init_seed=$seed" "exp.name=$name" \
       >"$log" 2>&1 &
   else
     nohup env -u PYTORCH_CUDA_ALLOC_CONF -u CUBLAS_WORKSPACE_CONFIG \
-      PYTHONPATH="$WT/src" CUDA_VISIBLE_DEVICES="$gpu" bash -c 'cd "$0" && exec "$1" --cfg "$2" --set "${@:3}"' \
-      "$WT" "$PY" "$WT_CFG" "${COMMON[@]}" "patch.init_seed=$seed" "exp.name=$name" \
+      PYTHONPATH="$WT/src" CUDA_VISIBLE_DEVICES="$gpu" bash -c 'cd "$0" && exec "$1" "$2" --cfg "$3" --set "${@:4}"' \
+      "$WT" "$PY" "$WT_SCRIPT" "$WT_CFG" "${COMMON[@]}" "patch.init_seed=$seed" "exp.name=$name" \
       >"$log" 2>&1 &
   fi
   pid=$!; echo "$pid" > "$SAVE/logs/${name}.pid"; PIDS+=("$pid")
