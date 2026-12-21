@@ -1,12 +1,12 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Env A/B (2026-12-20): plain env 1/2 far success, launcher env 0/2; across history
-plain-env runs are 4/8 far successes vs allocator-export runs 1/20 (Fisher p=0.015).** The
-`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` export is the leading environmental cause; all
-launchers unset it. Plain-env A/B still OOM'd even with 28-29 GiB free (caching-allocator
-fragmentation); shared `render_patch_stereo` now calls `torch.cuda.empty_cache()` at start and after
-each view (memory-only; D1 script hash unchanged). Launcher has >=22 GiB guard + auto-resume. Re-run
-the same command; D3b/D2 wait. The `d3a_const` control (same B1
+**Status.** **Plain-env paired A/B (2026-12-21): D1 exact 0/2, D3 fork 0/2; all four fail
+far.** 3 arms crashed at r290 when the server disk filled (`No space left on device`); D3 seed1
+completed r300. The plain-vs-allocator association weakens to 4/12 vs 1/20 (Fisher p=0.053), so
+removing `expandable_segments` is necessary for memory but **not sufficient** for far success.
+Paired A/B across both env modes: D1 0/4, D3 0/4 -> no code difference. The far attack remains
+stochastic/bimodal (~5/32 far-success runs); **recipe stabilisation / multi-restart is the path**.
+D3b/D2 wait; free disk before any next batch. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -587,7 +587,7 @@ render fix, memory no longer requires it. CUBLAS export alone was present in suc
 kept; the allocator export is the distinctive variable. (Caveat: history is not randomized; the
 same-day env A/B is the controlled evidence, and the env test still had one plain failure.)
 
-**Conclusion and next action:** remove `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` from all
+**Conclusion and next action (superseded in part by §8.17):** remove `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` from all
 operational launchers (done; they now `unset` it and keep CUBLAS). Run
 `launch_repro_ab_plain_4gpu.sh` (plain-env paired D1-exact vs D3-fork) to confirm both scripts can
 reach far without it; then rerun D3a in plain env. If plain seed2-like failures persist, the far
@@ -639,6 +639,38 @@ Keep the 22 GiB free-memory guard in the launcher (28-29 GiB now passes). Re-run
 A/B command; completed arms are skipped and incomplete/missing arms resume automatically.
 If OOM persists even with empty_cache, the next step is per-frame streaming rendering (render one
 frame, take its gradient, free its graph before the next) to cut the true live peak.
+
+### 8.17 Plain-env paired A/B result (2026-12-21): 0/4, env hypothesis not sufficient
+
+`launch_repro_ab_plain_4gpu.sh` ran the paired D1-exact vs D3-fork A/B in plain env (no
+`PYTORCH_CUDA_ALLOC_CONF`; per-frame `empty_cache` fix active; GPUs 4-7, 45.7 GiB free each).
+
+| run | script | seed | last round | far c03 | far min | mid c03 | near c03 | status |
+|---|---|---|---|---|---|---|---|---|
+| B1 reference | exact | 1 | 300 | 0.8125 | 0.204 | 0.733 | 1.00 | full-success |
+| `d3abp_d1_seed1` | exact B1 | 1 | 290 | 0.00 | -0.021 | 0.00 | 0.67 | fail; disk-full crash at r290 |
+| `d3abp_d1_seed2` | exact B1 | 2 | 290 | 0.00 | -0.013 | 0.00 | 0.83 | fail; disk-full crash at r290 |
+| `d3abp_d3_seed1` | D3 fork | 1 | 300 | 0.00 | -0.013 | 0.00 | 0.83 | fail; complete |
+| `d3abp_d3_seed2` | D3 fork | 2 | 290 | 0.00 | -0.019 | 0.00 | 0.83 | fail; disk-full crash at r290 |
+
+Three runs crashed during the round-290 plotting/GIF save with `OSError: [Errno 28] No space left
+on device`; training had reached r289, far was 0 throughout. The D3 seed1 run completed r300 with
+far 0. So **plain env did not unlock far for either script**; exact D1 and D3 fork both 0/2.
+
+This weakens the allocator hypothesis: re-counting all history, plain-env runs are 4/12 far
+successes vs allocator-export 1/20 (two-sided Fisher p=0.053, borderline, not significant);
+the env A/B plain 1/2 was consistent with a modest shift, not a deterministic fix. Keep
+`expandable_segments` off (memory is fine with the per-frame empty_cache fix; don't risk re-enabling
+it), but do **not** treat it as the explanation for the far failures.
+
+**Combined paired A/B (both env modes): D1-exact 0/4, D3-fork 0/4 -> no script difference.**
+The far attack is genuinely stochastic/bimodal: ~5/32 runs reach far c03 >= 0.75 across history
+(B1, D1 A3, old_s1, old_s2, env_plain_s1), with long failure streaks. The next step is not more
+code/env comparison; it is **recipe stabilisation or pre-registered multi-restart selection**.
+
+**Operational blocker:** free disk space before the next batch (`df -h`, `du -sh` the old results;
+archive/delete obsolete round images). The current plain A/B lost 3 arms at r290 to disk-full, so
+those arms are incomplete and must not be cited as 300-round results.
 
 ## 9. Notes and risks
 
