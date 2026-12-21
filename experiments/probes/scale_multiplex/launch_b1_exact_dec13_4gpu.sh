@@ -125,6 +125,38 @@ SCRIPT_HASH="$(shasum "$WT_SCRIPT" | awk '{print $1}')"
 if grep -q "lr_schedule" "$WT_CFG"; then echo "!! D3 keys present in old config -- not Dec-13 code"; exit 1; fi
 echo "==> EXACT old worktree verified: HEAD=$WT_HEAD  script=$SCRIPT_HASH (B1 archived)"
 echo "    old config has no D3 lr_schedule key; PYTHONPATH will be only $WT/src"
+
+# Git-ignored dependencies that the old training path needs but git worktree does not copy:
+#   src/model/DeepPruner  -- nested third-party repo (imported relatively by deeppruner_model.py)
+#   src/model/_checkpoints -- camera model weights (config points at the main absolute path)
+#   assets                 -- masks/assets (config points at the main absolute path)
+# Symlink them into the worktree from the main checkout. These are unchanged shared
+# dependencies, not source edits; the worktree's tracked code is still exactly 56db8fd.
+link_untracked() {
+  local rel="$1" src="$REPO/$rel" dst="$WT/$rel"
+  [ -e "$src" ] || { echo "!! missing shared dependency $src"; exit 1; }
+  mkdir -p "$(dirname "$dst")"
+  if [ -e "$dst" ] || [ -L "$dst" ]; then
+    echo "    dependency already present: $dst"
+  else
+    ln -s "$src" "$dst"
+    echo "    linked ignored dependency: $dst -> $src"
+  fi
+}
+link_untracked "src/model/DeepPruner"
+link_untracked "src/model/_checkpoints"
+link_untracked "assets"
+# Import check: old deeppruner_model.py imports model.DeepPruner relatively.
+( cd "$WT" && PYTHONPATH="$WT/src" "$PY" - <<'PY'
+import os, sys
+sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner'))
+sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner', 'deeppruner'))
+sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner', 'deeppruner', 'models'))
+import model.DeepPruner
+print("    old-worktree import check: model.DeepPruner OK")
+PY
+) || { echo "!! old-worktree import check failed"; exit 1; }
+
 echo "==> interpreter/env:"
 "$PY" - <<'PY' || true
 import sys, torch
