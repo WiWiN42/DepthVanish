@@ -36,12 +36,13 @@ PY="${PY:-/data3/luqi/yxing/conda_env/dpa/bin/python}"
 COMMIT="56db8fd027d3da34b4f6620f6644a126b5e8fe15"
 WT="${WT:-/data3/luqi/yxing/stereo_PhysicalAttack_worktrees/b1_56db8fd}"
 SAVE="results/temporal/scale_multiplex/B1_exact_56db8fd"
+SAVE_ABS="$REPO/$SAVE"   # absolute for commands that cd into the old worktree
 MIN_FREE_MIB="${MIN_FREE_MIB:-22000}"
 MIN_DISK_MB="${MIN_DISK_MB:-6000}"
 ROUNDS=300
 
 cd "$REPO"
-mkdir -p "$SAVE/logs"
+mkdir -p "$SAVE_ABS/logs"
 
 # ---------------------------------------------------------------- report
 report() {
@@ -79,7 +80,7 @@ GPU_ARGS=("$1" "$2" "$3" "$4")
 
 # ---------------------------------------------------------------- disk + GPU guards
 echo "==> repo=$REPO  HEAD=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-DISK_FREE_MB="$(df -Pm "$REPO" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+DISK_FREE_MB="$(df -Pm "$SAVE_ABS" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
 echo "==> disk free on results filesystem: ${DISK_FREE_MB:-?} MiB (need >= $MIN_DISK_MB)"
 if [ -n "$DISK_FREE_MB" ] && [ "$DISK_FREE_MB" -lt "$MIN_DISK_MB" ]; then
   echo "!! insufficient disk space: free ${DISK_FREE_MB} MiB < ${MIN_DISK_MB} MiB."
@@ -182,7 +183,7 @@ if [ -n "$RUNNING" ]; then echo "!! previous wave still running:$RUNNING"; echo 
 # Preflight the exact old code in plain env on the freest GPU.
 PRE_GPU="${AVAILABLE_GPUS[0]}"
 for g in "${AVAILABLE_GPUS[@]}"; do [ "$(free_mib "$g")" -gt "$(free_mib "$PRE_GPU")" ] && PRE_GPU="$g"; done
-PRE_DIR="$SAVE/_preflight"; PRE_LOG="$SAVE/logs/preflight_old_worktree.log"
+PRE_DIR="$SAVE_ABS/_preflight"; PRE_LOG="$SAVE_ABS/logs/preflight_old_worktree.log"
 rm -rf "$PRE_DIR"; mkdir -p "$PRE_DIR"
 echo "==> preflight exact old worktree (plain env) on GPU $PRE_GPU"
 if ! ( cd "$WT" && env -u PYTORCH_CUDA_ALLOC_CONF -u CUBLAS_WORKSPACE_CONFIG \
@@ -202,8 +203,8 @@ declare -a PIDS=(); MISSING=(); idx=0
 for spec in "${TODO[@]}"; do
   IFS='|' read -r name mode seed <<< "$spec"
   if [ -e "$REPO/$SAVE/$name" ]; then
-    stamp="$(date +%Y%m%d-%H%M%S)"; mkdir -p "$SAVE/_incomplete"
-    mv "$REPO/$SAVE/$name" "$SAVE/_incomplete/${name}_${stamp}"
+    stamp="$(date +%Y%m%d-%H%M%S)"; mkdir -p "$SAVE_ABS/_incomplete"
+    mv "$SAVE_ABS/$name" "$SAVE_ABS/_incomplete/${name}_${stamp}"
     echo "==> moved incomplete $name to $SAVE/_incomplete/${name}_${stamp}"
   fi
   if [ "$idx" -ge "${#AVAILABLE_GPUS[@]}" ]; then MISSING+=("$name"); echo "!! no free GPU for $name"; continue; fi

@@ -696,6 +696,11 @@ and move to recipe stabilisation / multi-restart.
    - `d3b1x_plain_seed1/2`: no allocator/CUBLAS exports, as used by the Dec-15 old-code runs;
 5. requires >=22 GiB free per GPU and >=6 GiB disk (the previous wave died at r290 with `No space
    left on device`), preflights the old worktree in plain env, and supports skip-complete/resume.
+   The preflight log/save paths are absolute (`SAVE_ABS=$REPO/$SAVE`): the preflight subshell
+   `cd`s into the old worktree, and relative paths previously resolved inside the worktree and
+   failed with `No such file or directory` (fixed 2026-12-21). The disk check now runs on
+   `$SAVE_ABS`, so it follows the `results/temporal -> /data2/.../dap_result/temporal` symlink and
+   measures the real output filesystem.
 
 Run:
 ```bash
