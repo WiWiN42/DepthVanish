@@ -133,7 +133,9 @@ echo "    old config has no D3 lr_schedule key; PYTHONPATH will be only $WT/src"
 # Symlink them into the worktree from the main checkout. These are unchanged shared
 # dependencies, not source edits; the worktree's tracked code is still exactly 56db8fd.
 link_untracked() {
-  local rel="$1" src="$REPO/$rel" dst="$WT/$rel"
+  local rel="$1"
+  local src="$REPO/$rel"
+  local dst="$WT/$rel"
   [ -e "$src" ] || { echo "!! missing shared dependency $src"; exit 1; }
   mkdir -p "$(dirname "$dst")"
   if [ -e "$dst" ] || [ -L "$dst" ]; then
@@ -152,8 +154,8 @@ import os, sys
 sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner'))
 sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner', 'deeppruner'))
 sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner', 'deeppruner', 'models'))
-import model.DeepPruner
-print("    old-worktree import check: model.DeepPruner OK")
+from model.DeepPruner.deeppruner.models.deeppruner import DeepPruner
+print("    old-worktree import check: DeepPruner OK")
 PY
 ) || { echo "!! old-worktree import check failed"; exit 1; }
 
