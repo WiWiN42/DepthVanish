@@ -146,16 +146,14 @@ link_untracked() {
   fi
 }
 link_untracked "src/model/DeepPruner"
+# DeepPruner's submodules.py imports nets.deform from AANet; this is also git-ignored.
+link_untracked "src/model/aanet"
 link_untracked "src/model/_checkpoints"
 link_untracked "assets"
-# Import check: old deeppruner_model.py imports model.DeepPruner relatively.
+# Import check through the old training wrapper (imports DeepPruner -> nets.deform -> AANet).
 ( cd "$WT" && PYTHONPATH="$WT/src" "$PY" - <<'PY'
-import os, sys
-sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner'))
-sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner', 'deeppruner'))
-sys.path.insert(0, os.path.join(os.getcwd(), 'src', 'model', 'DeepPruner', 'deeppruner', 'models'))
-from model.DeepPruner.deeppruner.models.deeppruner import DeepPruner
-print("    old-worktree import check: DeepPruner OK")
+from model.deeppruner_model import DeepPrunerModel
+print("    old-worktree import check: old DeepPrunerModel import OK")
 PY
 ) || { echo "!! old-worktree import check failed"; exit 1; }
 
