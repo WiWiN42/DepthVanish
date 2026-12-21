@@ -702,11 +702,12 @@ and move to recipe stabilisation / multi-restart.
    `$SAVE_ABS`, so it follows the `results/temporal -> /data2/.../dap_result/temporal` symlink and
    measures the real output filesystem.
    **Git-ignored dependencies:** a clean worktree does not contain `src/model/DeepPruner` (nested
-   third-party repo), `src/model/_checkpoints`, or `assets`; the first is imported relatively by
-   `deeppruner_model.py`, so the old run died with `ModuleNotFoundError: model.DeepPruner`
-   (fixed 2026-12-21). The launcher now symlinks these three unchanged shared dependencies from the
-   main checkout into the worktree and runs a `model.DeepPruner` import check before preflight; the
-   worktree's tracked code stays exactly `56db8fd`.
+   third-party repo), `src/model/aanet` (its `nets.deform` is imported by DeepPruner's
+   submodules.py), `src/model/_checkpoints`, or `assets`. The old run died with
+   `ModuleNotFoundError: model.DeepPruner`, then `No module named 'nets'`, until these were linked
+   (fixed 2026-12-21). The launcher now symlinks these four unchanged shared dependencies from the
+   main checkout into the worktree and imports the old `model.deeppruner_model.DeepPrunerModel`
+   wrapper before preflight; the worktree's tracked code stays exactly `56db8fd`.
 
 Run:
 ```bash
