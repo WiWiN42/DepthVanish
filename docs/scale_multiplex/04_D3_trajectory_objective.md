@@ -1,12 +1,12 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
 **Status.** **Plain-env paired A/B (2026-12-21): D1 exact 0/2, D3 fork 0/2; all four fail
-far.** 3 arms crashed at r290 when the server disk filled (`No space left on device`); D3 seed1
-completed r300. The plain-vs-allocator association weakens to 4/12 vs 1/20 (Fisher p=0.053), so
-removing `expandable_segments` is necessary for memory but **not sufficient** for far success.
-Paired A/B across both env modes: D1 0/4, D3 0/4 -> no code difference. The far attack remains
-stochastic/bimodal (~5/32 far-success runs); **recipe stabilisation / multi-restart is the path**.
-D3b/D2 wait; free disk before any next batch. The `d3a_const` control (same B1
+far** (3 arms crashed at r290 disk-full; 1 completed r300). The plain-vs-allocator association
+weakens to 4/12 vs 1/20 (p=0.053); env is not sufficient. **User requested a final exact Dec-13
+restoration reproduction (2026-12-21): `launch_b1_exact_dec13_4gpu.sh` creates a clean worktree at
+`56db8fd`, runs the old repo's own code in old-rc env and plain env, seeds 1/2, 4 GPUs.** If that
+still fails 0/4, stop code-diff hunting and proceed to recipe stabilisation / multi-restart. D3b/D2
+wait; free disk first (previous wave hit `No space left on device`). The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -671,6 +671,45 @@ code/env comparison; it is **recipe stabilisation or pre-registered multi-restar
 **Operational blocker:** free disk space before the next batch (`df -h`, `du -sh` the old results;
 archive/delete obsolete round images). The current plain A/B lost 3 arms at r290 to disk-full, so
 those arms are incomplete and must not be cited as 300-round results.
+
+### 8.18 Exact Dec-13 worktree reproduction (user request, 2026-12-21)
+
+The user asked for a final, fully clean test: **restore the entire Dec-13 old code**, not just the
+entry script, and reproduce B1 with it; if the exact old code still fails, stop code-diff hunting
+and move to recipe stabilisation / multi-restart.
+
+`launch_b1_exact_dec13_4gpu.sh` implements this:
+
+1. creates a detached **git worktree at B1's commit `56db8fd027d3da34b4f6620f6644a126b5e8fe15`**
+   at `/data3/luqi/yxing/stereo_PhysicalAttack_worktrees/b1_56db8fd`;
+2. verifies the worktree is clean, `HEAD == 56db8fd`, the old script hash is `475b9df5...` (B1
+   archived), and the old config contains **no** D3 `lr_schedule` key;
+3. runs the worktree's own `opt_video_case_video.py` with `PYTHONPATH=$WT/src`, cwd `$WT`, the
+   worktree's own config/utils/model — no current `src` on the path; only the shared dataset,
+   mask and checkpoint files are read from their absolute paths (the mask/checkpoint/dataset are
+   unchanged assets, not code);
+4. reproduces the exact resolved B1 config (N=4, unit 32x45, leaf 8x9, period_k=1,
+   train_frames 270,306, area4, equalization ON, 300 rounds) for seeds 1/2 in **both environments
+   in which old code previously succeeded**:
+   - `d3b1x_oldenv_seed1/2`: old D1b launcher env (`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`
+     + `CUBLAS_WORKSPACE_CONFIG=:4096:8`), as used by B1 on Dec 13;
+   - `d3b1x_plain_seed1/2`: no allocator/CUBLAS exports, as used by the Dec-15 old-code runs;
+5. requires >=22 GiB free per GPU and >=6 GiB disk (the previous wave died at r290 with `No space
+   left on device`), preflights the old worktree in plain env, and supports skip-complete/resume.
+
+Run:
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
+# free disk first if needed: df -h /data3/luqi/yxing
+bash experiments/probes/scale_multiplex/launch_b1_exact_dec13_4gpu.sh 0 4 6 7
+# after:
+python experiments/probes/scale_multiplex/d3_analyze.py --d3-dir results/temporal/scale_multiplex/B1_exact_56db8fd
+```
+
+**Gate:** old code succeeds in either env mode -> old code is sufficient; investigate why the
+current fork differs. Old code fails 0/4 in both env modes -> exact old code is not sufficient;
+proceed to recipe stabilisation / multi-restart per the user's decision. Results are stored in
+`results/temporal/scale_multiplex/B1_exact_56db8fd/` (arms `d3b1x_*`).
 
 ## 9. Notes and risks
 
