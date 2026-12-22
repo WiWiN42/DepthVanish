@@ -144,6 +144,9 @@ if 'strict_deterministic' in cfg.exp and cfg.exp.strict_deterministic:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.set_float32_matmul_precision('highest')
     torch.use_deterministic_algorithms(True, warn_only=False)
+    if os.environ.get("DPA_STRICT_NO_CUDNN") == "1":
+        torch.backends.cudnn.enabled = False
+        print("==> STRICT deterministic mode: cuDNN disabled (DPA_STRICT_NO_CUDNN=1)")
     torch.set_num_threads(1)
     try:
         torch.set_num_interop_threads(1)

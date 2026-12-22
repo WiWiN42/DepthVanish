@@ -16,7 +16,7 @@ set -euo pipefail
 
 REPO="${REPO:-/data3/luqi/yxing/stereo_PhysicalAttack}"
 PY="${PY:-/data3/luqi/yxing/conda_env/dpa/bin/python}"
-SAVE="results/temporal/scale_multiplex/strict_determinism_probe"
+SAVE="${SAVE:-results/temporal/scale_multiplex/strict_determinism_probe}"
 MIN_FREE_MIB="${MIN_FREE_MIB:-22000}"
 MIN_DISK_MB="${MIN_DISK_MB:-6000}"
 ROUNDS=2
@@ -44,6 +44,8 @@ DFREE="$(df -Pm "$REPO/$SAVE" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
 echo "==> disk free: ${DFREE:-?} MiB (need >= $MIN_DISK_MB)"
 [ -n "$DFREE" ] && [ "$DFREE" -ge "$MIN_DISK_MB" ] || { echo "!! insufficient disk"; exit 1; }
 FR="$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$GPU" 2>/dev/null | tr -d ' ' | head -1)"
+echo "==> save dir: $SAVE"
+echo "==> DPA_STRICT_NO_CUDNN=${DPA_STRICT_NO_CUDNN:-0}"
 echo "==> GPU $GPU free=${FR:-?} MiB (need >= $MIN_FREE_MIB)"
 [ -n "$FR" ] && [ "$FR" -ge "$MIN_FREE_MIB" ] || { echo "!! GPU too busy"; exit 1; }
 
