@@ -2,11 +2,12 @@
 
 **Status.** **Exact Dec-13 worktree reproduction (2026-12-21, analysed 2026-12-22) SUCCEEDED
 2/4: both env modes reproduced far (oldenv seed1, plain seed2).** Old exact code is 5/11 far
-successes overall vs current D3 fork 0/16 (Fisher p=0.0057) -> the current repo/fork likely lowers
-the far-success probability; user's suspicion was justified. Candidate differences: per-frame
-`empty_cache` added 2026-12-20, D3 fork additions, config D3 keys. **Next: no-empty-cache paired
-D1-vs-D3 A/B** (`launch_repro_noempty_ab_4gpu.sh`, env `DPA_RENDER_EMPTY_CACHE=0`) to isolate.
-D3b/D2 wait. The `d3a_const` control (same B1
+successes overall; current D3 fork 0/16 (Fisher p=0.0057). **User decision 2026-12-22: stop the
+reproducibility investigation here; use the original old code as the basis for all further
+experiments.** The no-empty-cache A/B is shelved. D3 objective/schedule comparisons must be
+resumed from a clean fork of the old code; treat 0/16 D3-fork runs as untrusted evidence, not as
+objective results. Far success is stochastic (~45%), so use multiple restarts/seeds + frozen
+checkpoint selection. D3a/D3b then D2; D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
