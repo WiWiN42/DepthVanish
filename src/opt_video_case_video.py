@@ -147,6 +147,15 @@ if 'strict_deterministic' in cfg.exp and cfg.exp.strict_deterministic:
     if os.environ.get("DPA_STRICT_NO_CUDNN") == "1":
         torch.backends.cudnn.enabled = False
         print("==> STRICT deterministic mode: cuDNN disabled (DPA_STRICT_NO_CUDNN=1)")
+    if os.environ.get("DPA_STRICT_GRID_SAMPLE_CPU") == "1":
+        # DeepPruner's DifferentiablePatchMatch uses F.grid_sample; the CUDA backward
+        # (grid_sampler_2d_backward_cuda) is nondeterministic and strict mode raises on it.
+        # Compute those calls on CPU (deterministic) and move results back to the input device.
+        _orig_grid_sample = torch.nn.functional.grid_sample
+        def _strict_grid_sample(input, grid, *args, **kwargs):
+            return _orig_grid_sample(input.cpu(), grid.cpu(), *args, **kwargs).to(input.device)
+        torch.nn.functional.grid_sample = _strict_grid_sample
+        print("==> STRICT deterministic mode: F.grid_sample on CPU (DPA_STRICT_GRID_SAMPLE_CPU=1)")
     torch.set_num_threads(1)
     try:
         torch.set_num_interop_threads(1)

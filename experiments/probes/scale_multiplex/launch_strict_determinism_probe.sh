@@ -45,7 +45,7 @@ echo "==> disk free: ${DFREE:-?} MiB (need >= $MIN_DISK_MB)"
 [ -n "$DFREE" ] && [ "$DFREE" -ge "$MIN_DISK_MB" ] || { echo "!! insufficient disk"; exit 1; }
 FR="$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i "$GPU" 2>/dev/null | tr -d ' ' | head -1)"
 echo "==> save dir: $SAVE"
-echo "==> DPA_STRICT_NO_CUDNN=${DPA_STRICT_NO_CUDNN:-0}"
+echo "==> DPA_STRICT_NO_CUDNN=${DPA_STRICT_NO_CUDNN:-0}  DPA_STRICT_GRID_SAMPLE_CPU=${DPA_STRICT_GRID_SAMPLE_CPU:-0}"
 echo "==> GPU $GPU free=${FR:-?} MiB (need >= $MIN_FREE_MIB)"
 [ -n "$FR" ] && [ "$FR" -ge "$MIN_FREE_MIB" ] || { echo "!! GPU too busy"; exit 1; }
 
