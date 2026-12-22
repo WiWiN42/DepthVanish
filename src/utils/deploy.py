@@ -5,6 +5,7 @@
 @Author  :   yxing
 """
 
+import os
 import cv2
 import math
 import logging
@@ -16,6 +17,11 @@ import torch
 import torchvision.transforms.functional as TF
 
 from config import Config
+
+# Memory-only switch: 1 (default) releases cached blocks during rendering, needed on
+# tight/fragmented GPUs; 0 restores the pre-2026-12-20 memory behavior (no empty_cache),
+# which is what the exact-old B1 runs used. It does not change rendered values.
+_RENDER_EMPTY_CACHE = os.environ.get("DPA_RENDER_EMPTY_CACHE", "1") != "0"
 
 
 @dataclass
@@ -1558,7 +1564,7 @@ class StereoPatchDeployer:
         # at the start and after each view keeps the ~18 GiB plain-env render within the free
         # memory of a 29 GiB-free A40 (the 2026-12-20 OOM had 28-29 GiB free but 16.8 GiB
         # reserved-but-unallocated). Live tensors and autograd graphs are untouched.
-        if torch.cuda.is_available():
+        if _RENDER_EMPTY_CACHE and torch.cuda.is_available():
             torch.cuda.empty_cache()
         results_left = [None] * self.n_frames
         results_right = [None] * self.n_frames
@@ -1644,7 +1650,7 @@ class StereoPatchDeployer:
                 area_samples=area_samples,
             )
 
-            if torch.cuda.is_available():
+            if _RENDER_EMPTY_CACHE and torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
             # Right view (mask from left view is used for loss computation)
@@ -1661,7 +1667,7 @@ class StereoPatchDeployer:
                 area_samples=area_samples,
             )
 
-            if torch.cuda.is_available():
+            if _RENDER_EMPTY_CACHE and torch.cuda.is_available():
                 torch.cuda.empty_cache()
             
             frames_with_patch += 1

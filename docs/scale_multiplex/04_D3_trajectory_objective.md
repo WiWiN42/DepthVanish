@@ -1,12 +1,12 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Plain-env paired A/B (2026-12-21): D1 exact 0/2, D3 fork 0/2; all four fail
-far** (3 arms crashed at r290 disk-full; 1 completed r300). The plain-vs-allocator association
-weakens to 4/12 vs 1/20 (p=0.053); env is not sufficient. **User requested a final exact Dec-13
-restoration reproduction (2026-12-21): `launch_b1_exact_dec13_4gpu.sh` creates a clean worktree at
-`56db8fd`, runs the old repo's own code in old-rc env and plain env, seeds 1/2, 4 GPUs.** If that
-still fails 0/4, stop code-diff hunting and proceed to recipe stabilisation / multi-restart. D3b/D2
-wait; free disk first (previous wave hit `No space left on device`). The `d3a_const` control (same B1
+**Status.** **Exact Dec-13 worktree reproduction (2026-12-21, analysed 2026-12-22) SUCCEEDED
+2/4: both env modes reproduced far (oldenv seed1, plain seed2).** Old exact code is 5/11 far
+successes overall vs current D3 fork 0/16 (Fisher p=0.0057) -> the current repo/fork likely lowers
+the far-success probability; user's suspicion was justified. Candidate differences: per-frame
+`empty_cache` added 2026-12-20, D3 fork additions, config D3 keys. **Next: no-empty-cache paired
+D1-vs-D3 A/B** (`launch_repro_noempty_ab_4gpu.sh`, env `DPA_RENDER_EMPTY_CACHE=0`) to isolate.
+D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -722,6 +722,56 @@ python experiments/probes/scale_multiplex/d3_analyze.py --d3-dir results/tempora
 current fork differs. Old code fails 0/4 in both env modes -> exact old code is not sufficient;
 proceed to recipe stabilisation / multi-restart per the user's decision. Results are stored in
 `results/temporal/scale_multiplex/B1_exact_56db8fd/` (arms `d3b1x_*`).
+
+### 8.19 Exact Dec-13 worktree result (analysed 2026-12-22): old code works 2/4
+
+`B1_exact_56db8fd` completed all four arms; archived script hashes in all runs are `475b9df5`
+(exact B1 old code). Frozen-checkpoint results:
+
+| arm | env | seed | selected | far c03 | far min | far mean | mid c03 | near c03 | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| B1 reference | old | 1 | r210 | 0.8125 | 0.204 | 0.417 | 0.733 | 1.00 | full-success |
+| `d3b1x_oldenv_seed1` | old D1b launcher env | 1 | r220 | 0.8125 | 0.202 | 0.367 | 0.533 | 1.00 | far success; mid low |
+| `d3b1x_oldenv_seed2` | oldenv | 2 | r10 fallback | 0.00 | -0.015 | -0.005 | 0.00 | 0.67 | fail |
+| `d3b1x_plain_seed1` | plain | 1 | r10 fallback | 0.00 | -0.016 | -0.005 | 0.00 | 0.67 | fail |
+| `d3b1x_plain_seed2` | plain | 2 | r250 | 0.875 | 0.245 | 0.420 | 0.667 | 1.00 | partial (mid .67) |
+
+Both environments in which the old code had succeeded previously reproduced far (oldenv seed1:
+final far .75/min .204, selected far .81/min .202; plain seed2: final far .81/min .212, selected
+far .88/min .245). Initial/final losses: oldenv seed1 1050.9 -> 580.6; plain seed2 1114.1 -> 388.6;
+the two failures stayed at ~967-1046 (near-only). Old code is therefore **sufficient**; the gate
+"old code 0/4 -> stop code-diff hunting" was not triggered.
+
+**This changes the diagnosis.** Counting the same old exact script (`475b9df5`) across all runs:
+B1 1/1 + Dec-15 old runs 2/2 + exact-worktree Dec-21 2/4 + paired A/B D1 0/2 (Dec 16) + plain A/B
+D1 0/2 (Dec 21 morning) = **5/11 far successes (45%)**. Current D3 fork: 0/16 far successes
+(D3 4, D3a 4, D3s 4, AB D3 2, plain AB D3 2; best partials D3 C .50, D3a disttarget .62) ->
+two-sided Fisher p = **0.0057**. The user's suspicion that the current repo/fork lowered the
+success probability is supported; "B1 was just a lucky draw" was too strong.
+
+**Candidate differences between old worktree and current repo:**
+1. current `src/utils/deploy.py` has the per-frame `torch.cuda.empty_cache()` added on 2026-12-20
+   (old deploy.py has none); current paired D1-exact runs used it and were 0/4, while the old
+   worktree (no empty_cache) was 2/4. Empty_cache is memory-only but can alter allocator layout /
+   numerical scheduling and hence the chaotic basin;
+2. the D3 fork adds the D3 option blocks (const/coverage=0/dist=0; static audit says inert),
+   the non-equalized path changes and cleanup;
+3. current config has +18 D3 default keys (old script ignores them).
+
+**Next test (implemented):** `launch_repro_noempty_ab_4gpu.sh` runs current D1-exact and D3-fork,
+plain env, seeds 1/2, with `DPA_RENDER_EMPTY_CACHE=0` (restores pre-Dec-20 no-empty_cache render
+behavior; `deploy.py` now has this env switch; default is still 1). 4 GPUs, one wave. Reading:
+- D1 succeeds, D3 fails -> D3 fork is the problem; bisect D3 additions.
+- both succeed -> per-frame empty_cache was the culprit; keep it off / retest.
+- both fail -> empty_cache is not the only cause; compare against old worktree again.
+
+Run:
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull
+bash experiments/probes/scale_multiplex/launch_repro_noempty_ab_4gpu.sh 0 4 6 7
+# after:
+python experiments/probes/scale_multiplex/d3_analyze.py --d3-dir results/temporal/scale_multiplex/repro_noempty_ab
+```
 
 ## 9. Notes and risks
 
