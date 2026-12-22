@@ -1,13 +1,11 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Exact Dec-13 worktree reproduction (2026-12-21, analysed 2026-12-22) SUCCEEDED
-2/4: both env modes reproduced far (oldenv seed1, plain seed2).** Old exact code is 5/11 far
-successes overall; current D3 fork 0/16 (Fisher p=0.0057). **User decision 2026-12-22: stop the
-reproducibility investigation here; use the original old code as the basis for all further
-experiments.** The no-empty-cache A/B is shelved. D3 objective/schedule comparisons must be
-resumed from a clean fork of the old code; treat 0/16 D3-fork runs as untrusted evidence, not as
-objective results. Far success is stochastic (~45%), so use multiple restarts/seeds + frozen
-checkpoint selection. D3a/D3b then D2; D3b/D2 wait. The `d3a_const` control (same B1
+**Status.** **Randomness test-retest on repro-oldcode (2026-12-22) CONFIRMED far success is
+stochastic.** Wave A 0/4 far successes; Wave B 2/4 (same code/seed/env/GPU mapping 0 2 7 4):
+oldenv seed1 and plain seed2 both flipped fail -> far .88 (A vs B); the 2-round probe with identical
+initial board already had different Round-001 loss (1.4%). Old exact far success across all runs
+is now 7/19 (~37%). User decision: old code is canonical; stop code-diff/repro investigation; use
+multiple restarts/seeds + frozen selection for D3a onward. D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -773,6 +771,39 @@ bash experiments/probes/scale_multiplex/launch_repro_noempty_ab_4gpu.sh 0 4 6 7
 # after:
 python experiments/probes/scale_multiplex/d3_analyze.py --d3-dir results/temporal/scale_multiplex/repro_noempty_ab
 ```
+
+### 8.20 Randomness test-retest on repro-oldcode (2026-12-22): confirmed
+
+Branch `repro-oldcode` = `56db8fd` + only a test harness (`38389e3`); `git diff 56db8fd -- src/`
+empty. Two waves, same GPU mapping **0 2 7 4** (oldenv seed1 GPU0, oldenv seed2 GPU2, plain seed1
+GPU7, plain seed2 GPU4), same old-code config, same 300 rounds:
+
+| arm (condition) | Wave A selected/final far c03, min | Wave B selected/final far c03, min | A->B |
+|---|---|---|---|
+| oldenv seed1 (GPU0) | r10 fallback; 0.00, -0.017 | **r210; 0.875, 0.255** (mid .667) | **fail -> far success** |
+| oldenv seed2 (GPU2) | 0.00 | 0.00 | fail -> fail |
+| plain seed1 (GPU7) | r260; 0.4375, 0.202 (partial far; mid .33) | 0.00 | partial -> fail |
+| plain seed2 (GPU4) | 0.00 | **r230; 0.875, 0.208** (mid .533) | **fail -> far success** |
+
+Wave A: 0/4 far successes; Wave B: 2/4. The exact same conditions (seed, env, GPU, code, config,
+same day) **flipped between waves** for both oldenv seed1 and plain seed2, which had also succeeded
+in B1_exact. This is the direct test-retest confirmation: far success is **run-level stochastic**,
+not fixed by seed/env/GPU.
+
+Supporting first-round probe (same old code, seed1, plain env, GPU0, two 2-round runs):
+
+- initial `_unit.npy` hash identical (`7eb2a5f42eb63935`) and masks/areas identical;
+- Round-001 loss 1064.770176 vs 1050.028072 (1.38% apart); Round-002 1000.510838 vs 1023.272143;
+- 73/74 (round, frame) suppression rows differ >1e-6, 44 rows >1e-3, max abs diff 0.0548;
+- so floating-point nondeterminism is present from the first forward/backward.
+
+Counts: old exact code far success across B1 (1/1), Dec-15 old (2/2), B1_exact (2/4), randomness
+A/B (2/8), AB D1 (0/2), plain AB D1 (0/2) = **7/19 (~37%)**. Wave-level variance is huge (0/4 vs
+2/4). Mid is less stable: B oldenv seed1 mid .667 (partial), B plain seed2 mid .533.
+
+**Adopt for D3a onward:** run each objective arm multiple times (n>=3-4 seeds/repeats) with a
+pre-registered seed list and frozen checkpoint-selection rule; compare success rates/distributions,
+not single runs. Single-run objective winners are not trustworthy. D3a/D3b/D2 resume from old code.
 
 ## 9. Notes and risks
 
