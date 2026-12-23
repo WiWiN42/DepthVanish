@@ -1,11 +1,11 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Strict determinism verified at 300 rounds for seeds 1-2; strict seed panel 1-8:
-only seed4 reaches far** (selected r290 far .94/min .243/mid .67; 1/8 vs legacy 7/19, p=.36).
-In response to user request, a pre-registered **famous/common seed panel** (0,42,123,1337,2024,3407;
-`patch.init_seed`) is queued/running under strict+gridcpu on 6 GPUs. No seed is validated as
-universally better; the 3407 paper reports seed sensitivity/outliers, not a magic seed. Report all
-six; do not pick a lucky seed post hoc. D3a protocol/D3b/D2 wait for this panel. The `d3a_const` control (same B1
+**Status.** **Famous/common seed panel finished: only seed2024 reaches far (seed0 training-feasible
+but all-frame far-min fails; 42/123/1337/3407 fail).** Strict combined panel seeds 1-8 + famous
+panel: 2/14 far successes (seed4, seed2024), ~14% vs legacy 7/19 (p=.24); strict can reach far
+with two independent success seeds. No magic seed: 3407/42/etc fail, 2024 succeeds. Next: D3a
+objective screen using seed2024 + seed4 as disclosed development seeds, validation on independent
+seeds 9-12; D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -890,6 +890,37 @@ strict seed panel 1-8 (1/8 far success, seed4 only). Report all six, success cou
 non-strict numbers without disclosure. Launcher:
 `experiments/probes/scale_multiplex/launch_strict_famous_seed_screen_6gpu.sh` (branch
 `strict-determinism`).
+
+### 8.24 Famous/common seed panel result (2026-12-23): no magic seed; seed2024 succeeds
+
+Pre-registered `patch.init_seed` panel {0,42,123,1337,2024,3407}, strict+gridcpu, 300 rounds:
+
+| seed | selected | far c03 (train/all) | far min (train/all) | mid c03 | verdict |
+|---|---|---|---|---|---|
+| 0 | r290 | .75 / .69 | .213 / .124 | .60 | **fail** (uniformity floor fails all-frame) |
+| 42 | r10 fallback | 0 / 0 | — | 0 | fail |
+| 123 | r10 fallback | 0 / 0 | — | 0 | fail |
+| 1337 | r10 fallback | 0 / 0 | — | 0 | fail |
+| **2024** | **r250** | **1.00 / 1.00** | **.303 / .303** | **.67** | **partial** |
+| 3407 | r10 fallback | 0 / 0 | — | 0 | fail |
+
+- **No universally good seed**: 3407 (the famous arXiv:2109.08203 seed), 42, 123, 1337 all fail;
+  2024 succeeds strongly (selected far c03 1.0/min .303/mid .67; final far c03 1.0/min .302;
+  hard 270-272 far c03 1.0; far-13 1.0; held far 1.0). This is consistent with seed selection
+  being task-specific/luck, not a validated magic seed.
+- **seed0 nuance**: the frozen selection rule is training-frame-only; r290 is feasible on training
+  frames (c03 .75, min .213), but all-frame evaluation gives c03 .69/min .124 (final .81/.114), so
+  the pre-registered verdict is fail. Report both; do not call seed0 a success.
+- **Strict combined**: panel 1-8 (seed4 only) + famous panel (seed2024 only) = **2/14 far
+  successes (~14%)** vs legacy 7/19 (~37%); Fisher p=.24 (small n; direction suggests strict may
+  lower far rate). Strict can reach far with two independent success seeds: **seed4 and seed2024**.
+
+**Next (D3a protocol):** use **seed2024 + seed4** as disclosed development seeds for paired
+objective screening (control vs deficit vs disttarget vs noeq); both were found in pre-registered
+seed panels before seeing objective results. Pre-register independent validation seeds 9-12 and
+re-run the control/winner on them; do not present seed4/seed2024-only gains as final. Seed2024 is
+the stronger development seed (far c03 1.0/min .303); seed4 is the second replication
+(far .94/min .243, late jump). D3b/D2 wait; optimization fragility remains parked.
 
 ## 9. Notes and risks
 
