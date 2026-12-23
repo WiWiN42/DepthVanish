@@ -31,13 +31,13 @@ can return to it deliberately.
   differences are amplified by the chaotic update and by round 100-150.
 - **Strict determinism is a measurement tool, not a fix for reachability.** On branch
   `strict-determinism`, `exp.deterministic=true + exp.strict_deterministic=true +
-  DPA_STRICT_GRID_SAMPLE_CPU=1` makes the 300-round seed-1 repeat bitwise identical (both
-  `round300/_unit.npy` hash `edf8c32a...`), while both seed-1 copies and seed-2a fail far; s2_b
-  was pending at time of writing. Strict mode changes the numerical path (Round-2 loss
-  1049.855820 vs strict-only 1049.857324) and may move the basin; it does not remove seed
-  dependence. `grid_sampler_2d_backward_cuda` (DeepPruner DifferentiablePatchMatch) is the
-  identified unsupported deterministic op; `DPA_STRICT_NO_CUDNN=1` triggers the explicit
-  `grid_sampler_2d_backward_cuda` error.
+  DPA_STRICT_GRID_SAMPLE_CPU=1` makes both 300-round same-seed pairs bitwise identical (seed1
+  `edf8c32a...`, seed2 `b6e12658...`; effect diff empty), while all four strict runs fail far.
+  Strict mode changes the numerical path (Round-2 loss 1049.855820 vs strict-only 1049.857324)
+  and may move the basin; it does not remove seed dependence. `grid_sampler_2d_backward_cuda`
+  (DeepPruner DifferentiablePatchMatch) is the identified unsupported deterministic op;
+  `DPA_STRICT_NO_CUDNN=1` triggers the explicit `grid_sampler_2d_backward_cuda` error. A
+  pre-registered strict seed screen (seeds 3-6) is the next check of far reachability.
 
 ## Working hypothesis for why it is fragile
 

@@ -1,11 +1,12 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Randomness test-retest on repro-oldcode (2026-12-22) CONFIRMED far success is
-stochastic.** Wave A 0/4 far successes; Wave B 2/4 (same code/seed/env/GPU mapping 0 2 7 4):
-oldenv seed1 and plain seed2 both flipped fail -> far .88 (A vs B); the 2-round probe with identical
-initial board already had different Round-001 loss (1.4%). Old exact far success across all runs
-is now 7/19 (~37%). User decision: old code is canonical; stop code-diff/repro investigation; use
-multiple restarts/seeds + frozen selection for D3a onward. D3b/D2 wait. The `d3a_const` control (same B1
+**Status.** **Strict determinism achieved on `strict-determinism` branch: 300-round same-seed
+pairs are bitwise identical for seeds 1 and 2** (seed1 `edf8c32a...`, seed2 `b6e12658...`; effect
+diff empty), using `exp.strict_deterministic=true + DPA_STRICT_GRID_SAMPLE_CPU=1` (no-cuDNN strict
+revealed `grid_sampler_2d_backward_cuda`; CPU grid_sample fixes it). **However both strict seeds
+1/2 fail far**; strict is a new numerical path. Next: pre-registered strict seed screen seeds 3-6
+to test far reachability (not pick a seed); if strict cannot reach far, decide deterministic-vs-
+efficacy tradeoff. Old-code legacy randomness remains documented; D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -804,6 +805,31 @@ A/B (2/8), AB D1 (0/2), plain AB D1 (0/2) = **7/19 (~37%)**. Wave-level variance
 **Adopt for D3a onward:** run each objective arm multiple times (n>=3-4 seeds/repeats) with a
 pre-registered seed list and frozen checkpoint-selection rule; compare success rates/distributions,
 not single runs. Single-run objective winners are not trustworthy. D3a/D3b/D2 resume from old code.
+
+### 8.21 Strict determinism verified at 300 rounds; far reachability under strict still open (2026-12-23)
+
+On branch `strict-determinism` (`exp.deterministic=true exp.strict_deterministic=true`,
+`DPA_STRICT_GRID_SAMPLE_CPU=1`, cuDNN enabled, 300 rounds, B1 config), both same-seed pairs are
+bitwise identical:
+
+| pair | final round | far c03 | unit hash at r300 | effect diff |
+|---|---|---|---|---|
+| seed1 a / b | 300 / 300 | 0.00 / 0.00 | `edf8c32a...` / `edf8c32a...` | empty |
+| seed2 a / b | 300 / 300 | 0.00 / 0.00 | `b6e12658...` / `b6e12658...` | empty |
+
+The earlier no-cuDNN strict probe identified `grid_sampler_2d_backward_cuda` in DeepPruner's
+DifferentiablePatchMatch; moving `F.grid_sample` to CPU made the 2-round probe identical too
+(Round1 1049.855820, Round2 983.262456, effect max diff 0.0). Thus strict determinism is a solved
+measurement problem for this code path.
+
+**Open issue:** strict seeds 1 and 2 both fall into the near-only plateau (far 0). Strict is a new
+numerical path (grid_sample CPU changes rounding; strict-only vs gridcpu Round-2 loss
+1049.857324 vs 1049.855820). We cannot assume old non-strict far success transfers to strict.
+Next, pre-registered **strict seed screen seeds 3-6** (`launch_strict_seed_screen_4gpu.sh`) asks
+whether strict can reach far at all; no seed is picked post hoc. If 0/4 further (0/6 total), the
+tradeoff is: deterministic GPU grid_sample / basin-control work, or non-strict multi-restart
+with a pre-registered selection rule. D3b/D2 wait; optimization fragility is parked per
+`09_optimization_fragility_backlog.md`.
 
 ## 9. Notes and risks
 
