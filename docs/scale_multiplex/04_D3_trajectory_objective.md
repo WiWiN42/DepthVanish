@@ -1,11 +1,11 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Strict determinism verified at 300 rounds for seeds 1 and 2 (bitwise identical pairs);
-pre-registered strict seed panel seeds 1-8: only seed4 reaches far** (selected r290 far c03 .94,
-min .243, mid .67; partial). Strict can reach far but is sparse: 1/8 (12.5%) vs legacy old code
-7/19 (36.8%), Fisher p=0.36 (small n). Next: decide D3a evaluation protocol under strict (seed4 as
-disclosed development seed + independent validation seeds, or larger strict panel/non-strict
-multi-restart); D3b/D2 wait. The `d3a_const` control (same B1
+**Status.** **Strict determinism verified at 300 rounds for seeds 1-2; strict seed panel 1-8:
+only seed4 reaches far** (selected r290 far .94/min .243/mid .67; 1/8 vs legacy 7/19, p=.36).
+In response to user request, a pre-registered **famous/common seed panel** (0,42,123,1337,2024,3407;
+`patch.init_seed`) is queued/running under strict+gridcpu on 6 GPUs. No seed is validated as
+universally better; the 3407 paper reports seed sensitivity/outliers, not a magic seed. Report all
+six; do not pick a lucky seed post hoc. D3a protocol/D3b/D2 wait for this panel. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -865,6 +865,31 @@ before running):
    non-strict multi-restart + a pre-registered selection rule, reporting success rates.
 Do not cherry-pick a seed after seeing the objective results; any use of seed4 must be reported as
 a development choice and followed by independent-seed validation.
+
+### 8.23 Pre-registered famous/common seed panel (user request, 2026-12-23)
+
+**No ML random seed is validated as universally better.** Common conventions are 0 (library
+default), 42 (Hitchhiker's Guide), 123/1337 (convention), 2024 (year), and 3407 from David
+Picard, *"Torch.manual_seed(3407) is all you need: On the influence of random seeds in deep
+learning architectures for computer vision"* (arXiv:2109.08203). That paper scans up to 10^4
+seeds on CIFAR-10 and reports the opposite of a universal magic seed: seed variance is modest on
+average but it is easy to find better/worse outliers; the title is provocative. The rank of a
+seed is architecture/data/init dependent, and choosing the best seed from a scan is selection
+bias unless validated on independent seeds.
+
+In this project the varied seed is `patch.init_seed` (the private Gaussian generator for the
+board texture; geometry/torch/numpy/cv2 are fixed by strict mode), not the global model-init seed
+of those papers. So there is no reason a famous global seed should be good for our board init.
+The test is nevertheless a useful pre-registered seed-diversity check.
+
+**Panel (pre-registered before running):** `patch.init_seed` in
+`{0, 42, 123, 1337, 2024, 3407}`, 300 rounds, strict+gridcpu, six GPUs one wave; output
+`results/temporal/scale_multiplex/strict_famous_seed_screen/`. It uses the same B1 config as the
+strict seed panel 1-8 (1/8 far success, seed4 only). Report all six, success count and far/mid/near;
+**do not select a lucky seed post hoc** and do not compare its seed-specific result to legacy
+non-strict numbers without disclosure. Launcher:
+`experiments/probes/scale_multiplex/launch_strict_famous_seed_screen_6gpu.sh` (branch
+`strict-determinism`).
 
 ## 9. Notes and risks
 
