@@ -37,7 +37,8 @@ can return to it deliberately.
   and may move the basin; it does not remove seed dependence. `grid_sampler_2d_backward_cuda`
   (DeepPruner DifferentiablePatchMatch) is the identified unsupported deterministic op;
   `DPA_STRICT_NO_CUDNN=1` triggers the explicit `grid_sampler_2d_backward_cuda` error. A
-  pre-registered strict seed screen (seeds 3-6) is the next check of far reachability.
+  pre-registered strict seed panel 1-8: only seed4 reaches far (1/8 vs legacy 7/19; p=.36),
+  so strict determinism is usable but strict far success is sparse; D3a protocol decision pending.
 
 ## Working hypothesis for why it is fragile
 

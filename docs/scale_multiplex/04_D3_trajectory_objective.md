@@ -1,12 +1,11 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Strict determinism achieved on `strict-determinism` branch: 300-round same-seed
-pairs are bitwise identical for seeds 1 and 2** (seed1 `edf8c32a...`, seed2 `b6e12658...`; effect
-diff empty), using `exp.strict_deterministic=true + DPA_STRICT_GRID_SAMPLE_CPU=1` (no-cuDNN strict
-revealed `grid_sampler_2d_backward_cuda`; CPU grid_sample fixes it). **However both strict seeds
-1/2 fail far**; strict is a new numerical path. Next: pre-registered strict seed screen seeds 3-6
-to test far reachability (not pick a seed); if strict cannot reach far, decide deterministic-vs-
-efficacy tradeoff. Old-code legacy randomness remains documented; D3b/D2 wait. The `d3a_const` control (same B1
+**Status.** **Strict determinism verified at 300 rounds for seeds 1 and 2 (bitwise identical pairs);
+pre-registered strict seed panel seeds 1-8: only seed4 reaches far** (selected r290 far c03 .94,
+min .243, mid .67; partial). Strict can reach far but is sparse: 1/8 (12.5%) vs legacy old code
+7/19 (36.8%), Fisher p=0.36 (small n). Next: decide D3a evaluation protocol under strict (seed4 as
+disclosed development seed + independent validation seeds, or larger strict panel/non-strict
+multi-restart); D3b/D2 wait. The `d3a_const` control (same B1
 config, same code equalised path, same GPU class) did **not** reproduce B1: far/mid stayed 0.00
 for 300 rounds, while B1's reference is far .88 / mid .60. The first-batch cosine explanation was
 therefore incomplete: run-to-run instability dominates, not one schedule. D3b is deferred until a
@@ -832,6 +831,40 @@ far at all; no seed is picked post hoc. If 0/4 further (0/6 total), the
 tradeoff is: deterministic GPU grid_sample / basin-control work, or non-strict multi-restart
 with a pre-registered selection rule. D3b/D2 wait; optimization fragility is parked per
 `09_optimization_fragility_backlog.md`.
+
+### 8.22 Strict seed panel 1-8: determinism holds, strict far success is sparse (seed4 only)
+
+Pre-registered strict seed panel (seeds 1-2 from strict_full_repeat; seeds 3-8 from
+`strict_seed_screen`, 6 GPUs, all `strict_deterministic + DPA_STRICT_GRID_SAMPLE_CPU=1`):
+
+| seed | far c03 (selected) | far min | mid c03 | verdict |
+|---|---|---|---|---|
+| 1 (pair) | 0.00 | — | 0.00 | fail (pair bitwise identical) |
+| 2 (pair) | 0.00 | — | 0.00 | fail (pair bitwise identical) |
+| 3 | 0.00 | — | 0.00 | fail |
+| **4** | **0.9375 at r290** | **0.243** | **0.667** | **partial (far success)** |
+| 5 | 0.00 | — | 0.00 | fail |
+| 6 | 0.00 | — | 0.00 | fail |
+| 7 | 0.00 | — | 0.00 | fail |
+| 8 | 0.00 | — | 0.00 | fail |
+
+Seed4: final r300 far .94 / min .268 / mid .67; far-13 .446; far k_eff .64; final loss likely
+low; selected far coverage strong. Stability 200-300 far range .8125 (late jump at r290), so the
+success is late/narrow. Strict panel far success = **1/8 (12.5%)** vs legacy old exact 7/19
+(36.8%), Fisher p = 0.36 (not significant; strict path may be lower). Strict determinism itself is
+confirmed: same-seed pairs identical, and a successful seed exists under strict.
+
+**Implication.** Strict mode is usable for controlled experiments, but with only seed4 reaching
+far, D3a objective comparisons cannot be run once per seed and assume success. Options (to decide
+before running):
+1. use **seed4 as a disclosed development seed** for paired objective screening (confirm it
+   reproduces bitwise once), then validate any objective winner on independent seeds (e.g. 9-12)
+   that were not used to choose it;
+2. run a larger pre-registered strict seed panel first to estimate strict success rate (costly);
+3. keep strict as the reproducibility/measurement layer and run efficacy comparisons with legacy
+   non-strict multi-restart + a pre-registered selection rule, reporting success rates.
+Do not cherry-pick a seed after seeing the objective results; any use of seed4 must be reported as
+a development choice and followed by independent-seed validation.
 
 ## 9. Notes and risks
 
