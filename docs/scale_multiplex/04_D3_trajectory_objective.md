@@ -825,8 +825,10 @@ measurement problem for this code path.
 **Open issue:** strict seeds 1 and 2 both fall into the near-only plateau (far 0). Strict is a new
 numerical path (grid_sample CPU changes rounding; strict-only vs gridcpu Round-2 loss
 1049.857324 vs 1049.855820). We cannot assume old non-strict far success transfers to strict.
-Next, pre-registered **strict seed screen seeds 3-6** (`launch_strict_seed_screen_4gpu.sh`) asks
-whether strict can reach far at all; no seed is picked post hoc. If 0/4 further (0/6 total), the
+Next, the pre-registered **strict seed panel is extended to seeds 1-8 before seeing any seed3+ result**
+(seed1/2 from strict_full_repeat; seeds 3-6 4-GPU launcher, or seeds 3-8 on 6 GPUs via
+`launch_strict_seed_screen_6gpu.sh` when six cards are available). It asks whether strict can reach
+far at all; no seed is picked post hoc. If 0/4 further (0/6 total), the
 tradeoff is: deterministic GPU grid_sample / basin-control work, or non-strict multi-restart
 with a pre-registered selection rule. D3b/D2 wait; optimization fragility is parked per
 `09_optimization_fragility_backlog.md`.
