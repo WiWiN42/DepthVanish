@@ -34,6 +34,13 @@ single-scale representation limit (all-frame B1: far 0.88 / mid 0.60, vs D1 A3 f
 D3 therefore runs first to fix objective/stability and hand D2 a stronger envelope; D2 remains
 planned afterwards because the user wants the far-optimised pattern refined for mid/near.
 
+## Parked backlog
+
+- **Optimization fragility** (user decision 2026-12-23): revisit after the final patch scheme is
+  fixed. Far success is run-level stochastic (~37% legacy old code; 0/4 vs 2/4 in test-retest);
+  the fragile part is finding the far basin, while far effect once found is robust to psf/shift.
+  Notes and candidate interventions: [`09_optimization_fragility_backlog.md`](09_optimization_fragility_backlog.md).
+
 ## Concept notes
 
 | document | contents |
