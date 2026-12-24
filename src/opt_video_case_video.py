@@ -130,43 +130,6 @@ if 'deterministic' in cfg.exp and cfg.exp.deterministic:
     print("==> Deterministic mode: cudnn.deterministic=True, benchmark=False, "
           "torch/numpy/cv2 RNGs seeded")
 
-# Strict determinism probe (default OFF; opt-in on the strict-determinism branch).
-# Policy: fail loudly on ops without deterministic kernels instead of warn_only.
-if 'strict_deterministic' in cfg.exp and cfg.exp.strict_deterministic:
-    os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
-    os.environ.setdefault('PYTHONHASHSEED', '0')
-    torch.manual_seed(0)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(0)
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-    torch.backends.cudnn.allow_tf32 = False
-    torch.backends.cuda.matmul.allow_tf32 = False
-    torch.set_float32_matmul_precision('highest')
-    torch.use_deterministic_algorithms(True, warn_only=False)
-    if os.environ.get("DPA_STRICT_NO_CUDNN") == "1":
-        torch.backends.cudnn.enabled = False
-        print("==> STRICT deterministic mode: cuDNN disabled (DPA_STRICT_NO_CUDNN=1)")
-    if os.environ.get("DPA_STRICT_GRID_SAMPLE_CPU") == "1":
-        # DeepPruner's DifferentiablePatchMatch uses F.grid_sample; the CUDA backward
-        # (grid_sampler_2d_backward_cuda) is nondeterministic and strict mode raises on it.
-        # Compute those calls on CPU (deterministic) and move results back to the input device.
-        _orig_grid_sample = torch.nn.functional.grid_sample
-        def _strict_grid_sample(input, grid, *args, **kwargs):
-            return _orig_grid_sample(input.cpu(), grid.cpu(), *args, **kwargs).to(input.device)
-        torch.nn.functional.grid_sample = _strict_grid_sample
-        print("==> STRICT deterministic mode: F.grid_sample on CPU (DPA_STRICT_GRID_SAMPLE_CPU=1)")
-    torch.set_num_threads(1)
-    try:
-        torch.set_num_interop_threads(1)
-    except RuntimeError:
-        pass
-    np.random.seed(0)
-    cv2.setRNGSeed(0)
-    cv2.setNumThreads(1)
-    print("==> STRICT deterministic mode: warn_only=False, torch/CUDA/numpy/cv2 seeded, "
-          "TF32 off, threads=1")
-
 # setup device
 if torch.cuda.is_available():
     device = torch.device(f'cuda:{cfg.exp.gpu}')

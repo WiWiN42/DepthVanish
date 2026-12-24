@@ -1,6 +1,6 @@
 # D3 — Coverage objective, stability, and distance-dependent target (runs BEFORE D2)
 
-**Status.** **Famous/common seed panel finished: only seed2024 reaches far (seed0 training-feasible
+**Status.** (Branch consolidation 2026-12-24: strict support is now in main's D3 fork; see `10_session_handoff_20261224.md`.) **Famous/common seed panel finished: only seed2024 reaches far (seed0 training-feasible
 but all-frame far-min fails; 42/123/1337/3407 fail).** Strict combined panel seeds 1-8 + famous
 panel: 2/14 far successes (seed4, seed2024), ~14% vs legacy 7/19 (p=.24); strict can reach far
 with two independent success seeds. No magic seed: 3407/42/etc fail, 2024 succeeds. Next: D3a
