@@ -8,6 +8,7 @@ exp = dict(
     log_grad_norm=True,
     equalize_frames=True,
     deterministic=False,   # cudnn.deterministic + torch.use_deterministic_algorithms
+    strict_deterministic=False,  # strict mode: fail on unsupported ops, seed torch, TF32 off
     # --- read ONLY by src/opt_video_case_video.py (the D1 fork; all default OFF) ---
     # far_rounds: curriculum. 0 = off (train on deploy.train_frames only, historical). > 0:
     #   rounds 1..far_rounds train on deploy.train_frames; the remaining rounds train on the
