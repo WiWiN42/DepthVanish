@@ -17,7 +17,8 @@ the execution.
 
 ## Branch consolidation (2026-12-24)
 
-`repro-oldcode` and `strict-determinism` were merged into `main`; old tips are archived as
+`repro-oldcode` and `strict-determinism` were merged into `main` (merge `c792b31`, cleanup
+`fe8590e`) and their local/remote branch refs removed; old tips are archived as
 `archive/repro-oldcode` (`38389e3`) and `archive/strict-determinism` (`12aa8c2`). Main keeps the
 exact B1 old script (`475b9df5`) and the strict-capable D3 fork; see
 [`10_session_handoff_20261224.md`](10_session_handoff_20261224.md) for the resumable state.

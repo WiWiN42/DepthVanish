@@ -18,6 +18,10 @@ This is the compact state to resume from.
 - Main `src/utils/deploy.py` has the memory empty_cache switch; for strict runs that should
   match the old strict seed panel, set `DPA_RENDER_EMPTY_CACHE=0` (old deploy had no
   empty_cache). `DPA_STRICT_GRID_SAMPLE_CPU=1` is required for strict determinism.
+- Branch operation is complete: merge commit `c792b31`, cleanup commit `fe8590e`; local and
+  remote feature branches are deleted. Old tips live in the two archive tags. Server checkout
+  should run `git switch main && git pull && git fetch --prune` and optionally delete its old
+  local feature branches (untracked `results` and DeepPruner/AANet stay).
 - The branch-specific `launch_oldcode_randomness_*` and `launch_strict_*` scripts are kept as
   historical harnesses from the archived branches; they are not the D3a launcher.
 
