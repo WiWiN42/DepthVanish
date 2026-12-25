@@ -270,11 +270,16 @@ run_wave3() {
   local g0="$1" s0="$2" r0="$3" g1="$4" s1="$5" r1="$6" g2="$7" s2="$8" r2="$9"
   local pids=() p rc=0
 
-  run_spec "$g0" "$s0" "$r0"; [ -n "$LAST_PID" ] && pids+=("$LAST_PID")
-  run_spec "$g1" "$s1" "$r1"; [ -n "$LAST_PID" ] && pids+=("$LAST_PID")
-  run_spec "$g2" "$s2" "$r2"; [ -n "$LAST_PID" ] && pids+=("$LAST_PID")
+  run_spec "$g0" "$s0" "$r0" || return 1
+  [ -n "$LAST_PID" ] && pids+=("$LAST_PID")
+  run_spec "$g1" "$s1" "$r1" || return 1
+  [ -n "$LAST_PID" ] && pids+=("$LAST_PID")
+  run_spec "$g2" "$s2" "$r2" || return 1
+  [ -n "$LAST_PID" ] && pids+=("$LAST_PID")
 
-  for p in "${pids[@]}"; do wait "$p" || rc=1; done
+  if [ "${#pids[@]}" -gt 0 ]; then
+    for p in "${pids[@]}"; do wait "$p" || rc=1; done
+  fi
   if [ "$rc" -eq 0 ]; then
     log "wave complete (${#pids[@]} active jobs at launch)"
   else
@@ -304,13 +309,13 @@ run_arm_waves() {
   run_wave3 \
     "$GPU_A" "d3as_deficit_s2024|2024|${ARM_EXTRAS[1]}" "$SAVE_ABS" \
     "$GPU_B" "d3as_deficit_s4|4|${ARM_EXTRAS[1]}" "$SAVE_ABS" \
-    "$GPU_C" "d3as_disttarget_s2024|2024|${ARM_EXTRAS[2]}" "$SAVE_ABS"
+    "$GPU_C" "d3as_disttarget_s2024|2024|${ARM_EXTRAS[2]}" "$SAVE_ABS" || return 1
 
   log "arm wave 2: disttarget seed4, noeq seed2024, noeq seed4"
   run_wave3 \
     "$GPU_A" "d3as_disttarget_s4|4|${ARM_EXTRAS[2]}" "$SAVE_ABS" \
     "$GPU_B" "d3as_noeq_s2024|2024|${ARM_EXTRAS[3]}" "$SAVE_ABS" \
-    "$GPU_C" "d3as_noeq_s4|4|${ARM_EXTRAS[3]}" "$SAVE_ABS"
+    "$GPU_C" "d3as_noeq_s4|4|${ARM_EXTRAS[3]}" "$SAVE_ABS" || return 1
 }
 
 # ---------------------------------------------------------------- main modes
