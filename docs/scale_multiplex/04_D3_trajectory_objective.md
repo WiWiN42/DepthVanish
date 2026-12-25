@@ -922,6 +922,44 @@ re-run the control/winner on them; do not present seed4/seed2024-only gains as f
 the stronger development seed (far c03 1.0/min .303); seed4 is the second replication
 (far .94/min .243, late jump). D3b/D2 wait; optimization fragility remains parked.
 
+### 8.25 Strict D3a protocol and 3-GPU launcher (prepared 2026-12-25)
+
+Strict D3a runs on **main** with the strict-capable D3 fork (`src/opt_video_case_d3.py`) and the
+archived strict seed-panel results. New runs go to `results/temporal/scale_multiplex/D3a_strict/`;
+the old `D3a/` directory is the invalidated pre-strict batch and is not reused.
+
+- **Base / seeds:** B1 all-frame, constant lr 0.1, 300 rounds; disclosed development seeds
+  **2024** (primary) and **4** (replication), from the pre-registered panels above.
+- **Environment:** `exp.deterministic=true`, `exp.strict_deterministic=true`,
+  `DPA_STRICT_GRID_SAMPLE_CPU=1`, `DPA_RENDER_EMPTY_CACHE=0`, plain allocator
+  (`PYTORCH_CUDA_ALLOC_CONF` unset), `CUBLAS_WORKSPACE_CONFIG=:4096:8`, `PYTHONHASHSEED=0`,
+  single-thread BLAS/torch, `PYTHONPATH=$REPO/src`.
+- **Control wave (3 GPUs):** `d3as_const_s2024`, `d3as_const_s4`, and
+  `repro/d3as_const_s2024_rep`. The gate compares every checkpoint `_unit.npy` and `effect.csv`
+  bitwise against the archived strict runs:
+  - `d3as_const_s2024` vs `strict_famous_seed_screen/d3fame_s2024`;
+  - `d3as_const_s4` vs `strict_seed_screen/d3stscan_s4`;
+  - repeat vs first control.
+  If the gate fails, stop before interpreting or launching any objective arm.
+- **Arms after gate (6 runs, two 3-GPU waves):** `deficit` (`coverage_weight=1.0`, tau
+  0.30/0.50/0.60, lambda 2, cap 3), `disttarget` (c 0.60/0.75/1.00 of w/B), `noeq`
+  (`equalize_frames=false`), each on seeds 2024 and 4. Selection is the frozen training-frame
+  rule in `d3_analyze.py`; all-frame and held-out numbers are reported separately.
+- **Launcher:** `experiments/probes/scale_multiplex/launch_d3a_strict_3gpu.sh` plus
+  `d3a_control_gate.py`. `all` runs preflight, the control wave, the bitwise gate, and only if the
+  gate passes the two arm waves; completed runs are skipped on resume.
+
+```bash
+cd /data3/luqi/yxing/stereo_PhysicalAttack && git pull --ff-only
+mkdir -p results/temporal/scale_multiplex/D3a_strict/logs
+nohup bash experiments/probes/scale_multiplex/launch_d3a_strict_3gpu.sh 0 1 6 all \
+  > results/temporal/scale_multiplex/D3a_strict/logs/launch_all.log 2>&1 &
+```
+
+Preflight is four 2-round strict runs (one per arm); the exact control comparison can be repeated
+without GPUs via `... 0 1 6 verify`. **Status:** protocol and launcher prepared; strict D3a has
+not yet run (2026-12-25). D3b and validation seeds 9-12 wait for D3a.
+
 ## 9. Notes and risks
 
 - Coverage weights can over-focus a few frames and hurt mean/near; monitor per-frame profile and the
